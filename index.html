@@ -139,8 +139,8 @@
   </div>
 
   <div class="card">
-    <h2>Imagem (opcional)</h2>
-    <p class="dica" style="margin:0 0 10px">O botão <b>Enviar no WhatsApp</b> manda a foto do produto com o texto na legenda (sem foto, vai só o texto com a prévia do link). Use <b>Com imagem</b> se quiser mandar esta arte em vez da foto.</p>
+    <h2>Arte da oferta</h2>
+    <p class="dica" style="margin:0 0 10px">O botão <b>Enviar no WhatsApp</b> manda esta arte com o texto na legenda. <b>Só a foto</b> manda a foto simples do produto. Sem foto, vai só o texto com a prévia do link.</p>
     <canvas id="tela" width="1080" height="1350"></canvas>
   </div>
 
@@ -164,14 +164,14 @@
 
 <div class="rodape">
   <button class="zap" id="enviarTexto">Enviar no WhatsApp</button>
-  <button class="sec" id="compartilhar">Com imagem</button>
+  <button class="sec" id="compartilhar">Só a foto</button>
 </div>
 
 <script>
 const SERVIDOR = "https://gerador-ofertas.viegas1409.workers.dev";  // endereço do Cloudflare Worker
 const $ = id => document.getElementById(id);
 const W = 1080, H = 1350;
-const ctx = $("tela").getContext("2d");
+let ctx = $("tela").getContext("2d");
 let foto = null, zoom = 1, panX = 0, panY = 0, textoEditado = false;
 let fotoArquivo = null, fotoDoArquivo = null;  // foto do produto pronta para envio
 
@@ -231,8 +231,8 @@ function quebrar(texto, larg, max) {
 }
 const AREA = { x: 100, y: 200, w: 880, h: 520 };  // area da foto
 
-function desenhar() {
-  const d = dados(), t = TEMAS[d.loja] || TEMAS.outra;
+function desenhar(d = dados(), img = foto, z = zoom, px = panX, py = panY) {
+  const t = TEMAS[d.loja] || TEMAS.outra;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, t.fundo); g.addColorStop(1, t.fundo2);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
@@ -245,11 +245,11 @@ function desenhar() {
   ctx.fillStyle = "#fff"; ret(cx, cy, cw, ch, 36); ctx.fill(); ctx.restore();
 
   const A = AREA;
-  if (foto) {
+  if (img) {
     ctx.save(); ret(A.x, A.y, A.w, A.h, 20); ctx.clip();
-    const base = Math.min(A.w / foto.naturalWidth, A.h / foto.naturalHeight) * zoom;
-    const iw = foto.naturalWidth * base, ih = foto.naturalHeight * base;
-    ctx.drawImage(foto, A.x + (A.w - iw) / 2 + panX, A.y + (A.h - ih) / 2 + panY, iw, ih);
+    const base = Math.min(A.w / img.naturalWidth, A.h / img.naturalHeight) * z;
+    const iw = img.naturalWidth * base, ih = img.naturalHeight * base;
+    ctx.drawImage(img, A.x + (A.w - iw) / 2 + px, A.y + (A.h - ih) / 2 + py, iw, ih);
     ctx.restore();
   } else {
     ctx.fillStyle = "#f1f1f4"; ret(A.x, A.y, A.w, A.h, 24); ctx.fill();
@@ -295,6 +295,17 @@ function desenhar() {
   ctx.fillStyle = t.ctaTxt; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.font = `800 40px ${FONTE}`; ctx.fillText(`👉 ${d.chamada || "CLIQUE NO LINK E APROVEITE!"}`, W / 2, by + bh / 2 + 2);
   if (d.assinatura) { ctx.fillStyle = "#6b6b78"; ctx.font = `600 30px ${FONTE}`; ctx.fillText(d.assinatura, W / 2, by + bh + 20); }
+}
+
+// Desenha a arte de uma oferta (da fila) num canvas separado e devolve o arquivo JPG.
+function arteDaOferta(o, img) {
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const desc = o.precoOriginal && o.preco && o.precoOriginal > o.preco ? Math.round((1 - o.preco / o.precoOriginal) * 100) : 0;
+  const d = { nome: o.nome, de: o.precoOriginal, por: o.preco, desconto: desc, loja: o.loja, cupom: "",
+              chamada: $("chamada").value.trim(), assinatura: $("assinatura").value.trim() };
+  const salvo = ctx; ctx = c.getContext("2d");
+  try { desenhar(d, img, 1, 0, 0); } finally { ctx = salvo; }
+  return new Promise(ok => c.toBlob(b => ok(b ? new File([b], "oferta.jpg", { type: "image/jpeg" }) : null), "image/jpeg", 0.92));
 }
 
 function gerarTexto() { return textoOferta(dados(), $("linkCupons").value.trim()); }
@@ -455,22 +466,19 @@ async function enviarMensagem(texto, arquivo) {
 $("enviarTexto").onclick = async () => {
   const texto = $("texto").value;
   if (!$("link").value.trim()) { status("Cole o link do produto primeiro.", "erro"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-  const r = await enviarMensagem(texto, fotoArquivo);
-  if (r !== "cancelou") status(fotoArquivo ? "Escolha o WhatsApp e o grupo. A foto vai com o texto na legenda." : "Escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
+  // com foto: manda a arte; sem foto: só o texto (o WhatsApp monta a prévia do link)
+  let arte = null;
+  if (foto) arte = arquivoPronto || new File([await pngBlob()], nomeArquivo(), { type: "image/jpeg" });
+  const r = await enviarMensagem(texto, arte);
+  if (r !== "cancelou") status(arte ? "Escolha o WhatsApp e o grupo. A arte vai com o texto na legenda." : "Escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
 };
 $("compartilhar").onclick = async () => {
-  const texto = $("texto").value;
-  if (!arquivoPronto) arquivoPronto = new File([await pngBlob()], nomeArquivo(), { type: "image/jpeg" });
-  try { await navigator.clipboard.writeText(texto); } catch (e) {}
-  const pacote = { files: [arquivoPronto], text: texto };
-  if (navigator.canShare && navigator.canShare(pacote)) {
-    try { await navigator.share(pacote); status("Pronto! Se a legenda não veio, cole o texto (já está copiado).", "bom"); }
-    catch (e) { if (e.name !== "AbortError") status("Não deu para compartilhar: " + e.message, "erro"); }
-  } else {
-    location.href = "https://wa.me/?text=" + encodeURIComponent(texto);
-    status("Este navegador não envia imagem. Use Salvar imagem e anexe no WhatsApp.", "erro");
-  }
+  if (!$("link").value.trim()) { status("Cole o link do produto primeiro.", "erro"); return; }
+  if (!fotoArquivo) { status("Ainda não há foto do produto. Escolha uma da galeria.", "erro"); return; }
+  const r = await enviarMensagem($("texto").value, fotoArquivo);
+  if (r !== "cancelou") status("Escolha o WhatsApp e o grupo. A foto vai com o texto na legenda.", "bom");
 };
+
 $("copiarTxt").onclick = async () => {
   try { await navigator.clipboard.writeText($("texto").value); status("Texto copiado!", "bom"); }
   catch (e) { status("Não deu para copiar.", "erro"); }
@@ -530,13 +538,19 @@ function statusFila(t, tipo = "") { $("statusFila").textContent = t; $("statusFi
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const quandoTxt = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dia(s)`; };
 
-const fotosFila = new Map();
+const fotosFila = new Map(), artesFila = new Map();
 function baixarFotosFila() {
   for (const o of filaAtual) {
     if (!o.imagem || fotosFila.has(o.id)) continue;
     fotosFila.set(o.id, null);
     fetch(SERVIDOR + "/img?url=" + encodeURIComponent(o.imagem)).then(r => r.ok ? r.blob() : null)
-      .then(b => { if (b) fotosFila.set(o.id, new File([b], "produto.jpg", { type: b.type || "image/jpeg" })); }).catch(() => {});
+      .then(b => {
+        if (!b) return;
+        fotosFila.set(o.id, new File([b], "produto.jpg", { type: b.type || "image/jpeg" }));
+        const img = new Image();
+        img.onload = async () => { const f = await arteDaOferta(o, img); if (f) artesFila.set(o.id, f); };
+        img.src = URL.createObjectURL(b);
+      }).catch(() => {});
   }
 }
 function desenharFila() {
@@ -607,7 +621,7 @@ $("listaFila").addEventListener("click", e => {
   const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
   if (e.target.classList.contains("enviar")) {
     const texto = textoOferta(ofertaPara(o), ler("cupons-" + o.loja));
-    enviarMensagem(texto, fotosFila.get(o.id)).then(r => { if (r !== "cancelou") tirarDaFila(o.id, "enviada"); });
+    enviarMensagem(texto, artesFila.get(o.id) || fotosFila.get(o.id)).then(r => { if (r !== "cancelou") tirarDaFila(o.id, "enviada"); });
   } else if (e.target.classList.contains("descartar")) {
     tirarDaFila(o.id, "descartar");
   } else if (e.target.classList.contains("editar")) {
