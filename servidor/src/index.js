@@ -1,0 +1,205 @@
+// Servidor do Gerador de Ofertas (Cloudflare Worker).
+// GET /produto?url=<link de afiliado>  -> { loja, nome, imagem, preco, precoOriginal, fonte }
+// GET /img?url=<foto da loja>          -> a foto, liberada para o app desenhar na imagem
+//
+// Segredos (configurados com "npx wrangler secret put NOME"):
+//   SHOPEE_APP_ID, SHOPEE_SECRET          -> API de afiliados da Shopee
+//   ML_CLIENT_ID, ML_CLIENT_SECRET        -> aplicativo do Mercado Livre
+
+const ORIGENS = ["https://viegas1409.github.io", "http://localhost:8765"];
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const HOSTS_LINK = /(^|\.)(amazon\.com\.br|amazon\.com|amzn\.to|amzn\.com|a\.co|shopee\.com\.br|shp\.ee|mercadolivre\.com\.br|mercadolivre\.com|meli\.la|mercadolibre\.com)$/i;
+const HOSTS_IMG = /(^|\.)(media-amazon\.com|ssl-images-amazon\.com|mlstatic\.com|susercontent\.com|shopee\.com\.br|shopeemobile\.com)$/i;
+
+export default {
+  async fetch(req, env) {
+    const origem = req.headers.get("Origin") || "";
+    const cors = {
+      "Access-Control-Allow-Origin": ORIGENS.includes(origem) ? origem : ORIGENS[0],
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Vary": "Origin",
+    };
+    if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+    const u = new URL(req.url);
+    try {
+      if (u.pathname === "/produto") return json(await produto(u.searchParams.get("url") || "", env), 200, cors);
+      if (u.pathname === "/img") return await imagem(u.searchParams.get("url") || "", cors);
+      if (u.pathname === "/") return json({ ok: true, shopee: !!env.SHOPEE_APP_ID, mercadolivre: !!env.ML_CLIENT_ID }, 200, cors);
+      return new Response("não encontrado", { status: 404, headers: cors });
+    } catch (e) {
+      return json({ erro: String(e.message || e).slice(0, 300) }, 400, cors);
+    }
+  },
+};
+
+function json(obj, status, cors) {
+  return new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" } });
+}
+
+function lojaDe(host) {
+  if (/shopee|shp\.ee/.test(host)) return "shopee";
+  if (/amazon|amzn|a\.co/.test(host)) return "amazon";
+  if (/mercadoli|meli\.la/.test(host)) return "mercadolivre";
+  return "outra";
+}
+
+/* ---------------- produto ---------------- */
+async function produto(link, env) {
+  let url;
+  try { url = new URL(link.trim()); } catch { throw new Error("Link inválido"); }
+  if (!HOSTS_LINK.test(url.hostname)) throw new Error("Só links da Amazon, Shopee e Mercado Livre");
+
+  // Links curtos de afiliado (amzn.to, meli.la, s.shopee...) redirecionam para o produto.
+  const final = await resolver(url.toString());
+  const loja = lojaDe(new URL(final).hostname) !== "outra" ? lojaDe(new URL(final).hostname) : lojaDe(url.hostname);
+  let r = { loja, nome: "", imagem: "", preco: null, precoOriginal: null, fonte: "", urlFinal: final };
+
+  if (loja === "shopee") Object.assign(r, await shopee(final, env));
+  else if (loja === "mercadolivre") Object.assign(r, await mercadoLivre(final, env));
+  else if (loja === "amazon") Object.assign(r, await amazon(final));
+
+  if (r.precoOriginal && r.preco && r.precoOriginal <= r.preco) r.precoOriginal = null;
+  return r;
+}
+
+async function resolver(link) {
+  let atual = link;
+  for (let i = 0; i < 6; i++) {
+    const r = await fetch(atual, { redirect: "manual", headers: { "User-Agent": UA, "Accept-Language": "pt-BR" } });
+    const loc = r.headers.get("Location");
+    if (r.status >= 300 && r.status < 400 && loc) {
+      const prox = new URL(loc, atual);
+      // páginas de verificação/login guardam o endereço do produto no parâmetro "go"
+      const volta = prox.searchParams.get("go") || prox.searchParams.get("next");
+      if (/verification|verify|login/i.test(prox.pathname) && volta) return volta;
+      atual = prox.toString(); continue;
+    }
+    // alguns encurtadores redirecionam por HTML/JS
+    if (r.ok && /text\/html/.test(r.headers.get("Content-Type") || "") && i === 0 && !/amazon\.com/.test(new URL(atual).hostname)) {
+      const h = (await r.text()).slice(0, 20000);
+      const m = h.match(/(?:http-equiv=["']refresh["'][^>]*url=|location(?:\.href)?\s*=\s*["'])([^"'>\s]+)/i);
+      if (m) { atual = new URL(m[1].replace(/&amp;/g, "&"), atual).toString(); continue; }
+    }
+    break;
+  }
+  return atual;
+}
+
+const num = t => {
+  if (t == null) return null;
+  t = String(t).replace(/[^\d.,]/g, "");
+  if (!t) return null;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/\.\d{3}$/.test(t)) t = t.replace(/\./g, "");
+  const v = parseFloat(t);
+  return isFinite(v) && v > 0 ? v : null;
+};
+const limpa = s => (s || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+
+/* ---------------- Amazon (lê a página do produto) ---------------- */
+async function amazon(link) {
+  const r = await fetch(link, { headers: { "User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9", "Accept": "text/html" } });
+  const h = await r.text();
+  if (/captcha|validateCaptcha/i.test(h.slice(0, 50000)) && !/productTitle/.test(h)) throw new Error("A Amazon pediu verificação; tente de novo em instantes");
+  const pega = re => { const m = h.match(re); return m ? m[1] : ""; };
+  const nome = limpa(pega(/id="productTitle"[^>]*>([\s\S]*?)<\/span>/));
+  const imagem = pega(/id="landingImage"[^>]*data-old-hires="([^"]+)"/) || pega(/data-old-hires="([^"]+)"/) ||
+                 pega(/"hiRes":"(https:[^"]+)"/) || pega(/id="landingImage"[^>]*src="([^"]+)"/);
+  // bloco de preço principal
+  const i = h.search(/id="(corePriceDisplay_desktop_feature_div|corePrice_feature_div|apex_desktop)"/);
+  const bloco = i >= 0 ? h.slice(i, i + 15000) : h;
+  const atual = bloco.match(/class="a-price[^"]*priceToPay[^"]*"[\s\S]*?class="a-offscreen">([^<]+)</) ||
+                bloco.match(/class="a-price(?![^"]*a-text-price)[^"]*"[^>]*>\s*<span class="a-offscreen">([^<]+)</) || [];
+  const preco = num(atual[1]);
+  const precoOriginal = num((bloco.match(/class="a-price a-text-price"[^>]*>\s*<span class="a-offscreen">([^<]+)</) || bloco.match(/basisPrice[\s\S]*?class="a-offscreen">([^<]+)</) || [])[1]);
+  return { nome, imagem, preco, precoOriginal, fonte: "página da Amazon" };
+}
+
+/* ---------------- Shopee (API oficial de afiliados) ---------------- */
+async function shopee(link, env) {
+  const m = link.match(/-i\.(\d+)\.(\d+)/) || link.match(/\/product\/(\d+)\/(\d+)/) || link.match(/\/(\d+)\/(\d+)(?:[/?#]|$)/);
+  if (!m) throw new Error("Não achei o código do produto no link da Shopee");
+  const [shopId, itemId] = [m[1], m[2]];
+  if (!env.SHOPEE_APP_ID || !env.SHOPEE_SECRET) return { fonte: "shopee-sem-credencial" };
+
+  const query = `{ productOfferV2(shopId: ${shopId}, itemId: ${itemId}, limit: 1) { nodes { productName imageUrl priceMin priceMax priceDiscountRate } } }`;
+  const corpo = JSON.stringify({ query });
+  const ts = Math.floor(Date.now() / 1000);
+  const assinatura = await sha256(env.SHOPEE_APP_ID + ts + corpo + env.SHOPEE_SECRET);
+  const r = await fetch("https://open-api.affiliate.shopee.com.br/graphql", {
+    method: "POST", body: corpo,
+    headers: { "Content-Type": "application/json",
+               "Authorization": `SHA256 Credential=${env.SHOPEE_APP_ID}, Timestamp=${ts}, Signature=${assinatura}` },
+  });
+  const j = await r.json();
+  if (j.errors) throw new Error("Shopee: " + (j.errors[0].message || "erro na API"));
+  const p = j.data?.productOfferV2?.nodes?.[0];
+  if (!p) throw new Error("A Shopee não encontrou este produto");
+  const preco = num(p.priceMin);
+  const desc = Number(p.priceDiscountRate) || 0;
+  return { nome: p.productName, imagem: p.imageUrl, preco,
+           precoOriginal: preco && desc > 0 && desc < 100 ? Math.round(preco / (1 - desc / 100) * 100) / 100 : null,
+           fonte: "API Shopee" };
+}
+
+async function sha256(txt) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+
+/* ---------------- Mercado Livre (API oficial) ---------------- */
+let tokenML = null;
+async function tokenMercadoLivre(env) {
+  if (tokenML && tokenML.expira > Date.now()) return tokenML.valor;
+  const r = await fetch("https://api.mercadolibre.com/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: env.ML_CLIENT_ID, client_secret: env.ML_CLIENT_SECRET }),
+  });
+  const j = await r.json();
+  if (!j.access_token) throw new Error("Mercado Livre recusou as credenciais: " + (j.message || j.error || r.status));
+  tokenML = { valor: j.access_token, expira: Date.now() + (j.expires_in - 300) * 1000 };
+  return tokenML.valor;
+}
+
+async function mercadoLivre(link, env) {
+  const u = new URL(link);
+  const item = (u.searchParams.get("item_id") || u.searchParams.get("wid") || "").replace("-", "") ||
+               (link.match(/MLB-?(\d{6,})/) && !/\/p\/MLB/.test(link) ? "MLB" + link.match(/MLB-?(\d{6,})/)[1] : "");
+  const catalogo = (link.match(/\/p\/(MLB\d+)/) || [])[1];
+  if (!item && !catalogo) throw new Error("Não achei o código do produto no link do Mercado Livre");
+  if (!env.ML_CLIENT_ID || !env.ML_CLIENT_SECRET) return { fonte: "ml-sem-credencial" };
+
+  const tk = await tokenMercadoLivre(env);
+  const get = async p => {
+    const r = await fetch("https://api.mercadolibre.com" + p, { headers: { Authorization: "Bearer " + tk } });
+    return r.ok ? r.json() : null;
+  };
+  if (item) {
+    const it = await get(`/items/${item}`);
+    if (it && it.title) {
+      return { nome: it.title, imagem: (it.pictures?.[0]?.secure_url || it.thumbnail || "").replace(/-[A-Z]\.(jpg|webp)$/, "-O.$1"),
+               preco: it.price, precoOriginal: it.original_price, fonte: "API Mercado Livre" };
+    }
+  }
+  if (catalogo) {
+    const p = await get(`/products/${catalogo}`);
+    if (p && p.name) {
+      const bb = p.buy_box_winner || {};
+      return { nome: p.name, imagem: p.pictures?.[0]?.url || "", preco: bb.price || null, precoOriginal: bb.original_price || null,
+               fonte: "API Mercado Livre" };
+    }
+  }
+  throw new Error("O Mercado Livre não devolveu este produto");
+}
+
+/* ---------------- foto ---------------- */
+async function imagem(link, cors) {
+  let url;
+  try { url = new URL(link); } catch { return new Response("", { status: 400, headers: cors }); }
+  if (!HOSTS_IMG.test(url.hostname)) return new Response("", { status: 403, headers: cors });
+  const r = await fetch(url.toString(), { headers: { "User-Agent": UA }, cf: { cacheTtl: 86400 } });
+  if (!r.ok) return new Response("", { status: 502, headers: cors });
+  return new Response(r.body, { headers: { ...cors, "Content-Type": r.headers.get("Content-Type") || "image/jpeg",
+                                           "Cache-Control": "public, max-age=86400" } });
+}

@@ -109,6 +109,7 @@
 </div>
 
 <script>
+const SERVIDOR = "__SERVIDOR__";  // endereço do Cloudflare Worker
 const $ = id => document.getElementById(id);
 const W = 1080, H = 1350;
 const ctx = $("tela").getContext("2d");
@@ -273,8 +274,44 @@ function aplicarCompartilhado(texto, titulo) {
   if (preco) { if (!$("por").value) $("por").value = preco[1]; resto = resto.slice(0, preco.index).trim(); }
   if (resto && !$("nome").value) $("nome").value = resto.slice(0, 140);
   textoEditado = false; atualizar();
-  status("Link recebido! Agora preencha os preços e a foto.", "bom");
+  buscarProduto(link);
   return true;
+}
+
+/* ---------- busca automática (foto, nome, preços) ---------- */
+let buscaAtual = 0;
+function carregarFotoUrl(src) {
+  return new Promise(ok => {
+    const img = new Image(); img.crossOrigin = "anonymous";
+    img.onload = () => { foto = img; zoom = 1; panX = panY = 0; $("zoom").value = 1; $("zoomBox").style.display = "block"; atualizar(); ok(true); };
+    img.onerror = () => ok(false);
+    img.src = SERVIDOR + "/img?url=" + encodeURIComponent(src);
+  });
+}
+async function buscarProduto(link) {
+  if (!SERVIDOR.startsWith("http")) { status("Link recebido! Preencha os preços e a foto.", "bom"); return; }
+  const id = ++buscaAtual;
+  status("Buscando foto e preços…");
+  try {
+    const r = await fetch(SERVIDOR + "/produto?url=" + encodeURIComponent(link));
+    const j = await r.json();
+    if (id !== buscaAtual) return;
+    if (!r.ok) throw new Error(j.erro || "falhou");
+    if (j.loja && j.loja !== "outra") $("loja").value = j.loja;
+    if (j.nome) $("nome").value = j.nome.slice(0, 140);
+    const brlCampo = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+    if (j.preco) $("por").value = brlCampo(j.preco);
+    if (j.precoOriginal) $("de").value = brlCampo(j.precoOriginal);
+    textoEditado = false; atualizar();
+    const temFoto = j.imagem ? await carregarFotoUrl(j.imagem) : false;
+    if (id !== buscaAtual) return;
+    if (temFoto && j.preco) status("Pronto! Confira os preços antes de enviar.", "bom");
+    else if (temFoto) status("Foto encontrada! Preencha os preços.", "bom");
+    else if (/sem-credencial/.test(j.fonte || "")) status("Busca automática desta loja ainda não foi ligada. Escolha a foto da galeria.", "");
+    else status("Não achei a foto. Escolha da galeria e preencha os preços.", "erro");
+  } catch (e) {
+    if (id === buscaAtual) status("Não deu para buscar (" + e.message + "). Preencha à mão.", "erro");
+  }
 }
 const params = new URLSearchParams(location.search);
 if (params.has("text") || params.has("url")) {
@@ -288,6 +325,7 @@ $("colar").onclick = async () => {
   } catch (e) { status("Toque e segure no campo para colar.", "erro"); }
 };
 $("link").addEventListener("input", () => { const l = lojaDoLink($("link").value); if (l) $("loja").value = l; atualizar(); });
+$("link").addEventListener("paste", () => setTimeout(() => { const v = $("link").value.match(/https?:\/\/\S+/); if (v) buscarProduto(v[0]); }, 50));
 
 /* ---------- foto + zoom + arrastar ---------- */
 $("imgarq").addEventListener("change", e => {
@@ -338,7 +376,7 @@ $("baixar").onclick = async () => {
 };
 $("limpar").onclick = () => {
   for (const id of ["link", "nome", "de", "por", "cupom"]) $(id).value = "";
-  foto = null; $("imgarq").value = ""; $("zoomBox").style.display = "none"; textoEditado = false;
+  buscaAtual++; foto = null; $("imgarq").value = ""; $("zoomBox").style.display = "none"; textoEditado = false;
   status(""); atualizar(); window.scrollTo({ top: 0, behavior: "smooth" });
 };
 
