@@ -370,7 +370,10 @@ async function buscarProduto(link) {
     if (id !== buscaAtual) return;
     if (temFoto && j.preco) status("Pronto! Confira os preços antes de enviar.", "bom");
     else if (temFoto) status("Foto encontrada! Preencha os preços.", "bom");
-    else if (/sem-credencial/.test(j.fonte || "")) status("Busca automática desta loja ainda não foi ligada. Escolha a foto da galeria.", "");
+    else if (/sem-credencial/.test(j.fonte || "")) {
+      const nl = { shopee: "Shopee", mercadolivre: "Mercado Livre" }[j.loja] || "loja";
+      status(`✓ Link da ${nl} identificado. Digite nome e preços (o preenchimento automático da ${nl} começa quando a API dela for ligada). A foto vai pela prévia do link.`, "bom");
+    }
     else status("Não achei a foto. Escolha da galeria e preencha os preços.", "erro");
   } catch (e) {
     if (id === buscaAtual) status("Não deu para buscar (" + e.message + "). Preencha à mão.", "erro");
