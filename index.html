@@ -71,6 +71,9 @@
       <div><label for="cupom">Cupom</label><input id="cupom" placeholder="opcional" autocapitalize="characters"></div>
     </div>
 
+    <label for="linkCupons">Link de cupons da loja (opcional, fica salvo por loja)</label>
+    <input id="linkCupons" type="url" inputmode="url" placeholder="https://s.shopee.com.br/...">
+
     <label>Foto do produto</label>
     <label class="botao foto-btn" for="imgarq" style="margin:0">📷 Escolher foto da galeria</label>
     <input type="file" id="imgarq" accept="image/*" style="display:none">
@@ -82,7 +85,8 @@
   </div>
 
   <div class="card">
-    <h2>Prévia</h2>
+    <h2>Imagem (opcional)</h2>
+    <p class="dica" style="margin:0 0 10px">O botão <b>Enviar no WhatsApp</b> manda só o texto: o WhatsApp mostra a foto do produto pela prévia do link. Use <b>Com imagem</b> se quiser mandar esta arte.</p>
     <canvas id="tela" width="1080" height="1350"></canvas>
   </div>
 
@@ -105,7 +109,8 @@
 </div>
 
 <div class="rodape">
-  <button class="zap" id="compartilhar">Enviar no WhatsApp</button>
+  <button class="zap" id="enviarTexto">Enviar no WhatsApp</button>
+  <button class="sec" id="compartilhar">Com imagem</button>
 </div>
 
 <script>
@@ -239,11 +244,15 @@ function desenhar() {
 
 function gerarTexto() {
   const d = dados(), l = [];
-  l.push(`🔥 *${d.nome || "Produto"}*`, "");
-  if (d.de && d.por && d.de > d.por) l.push(`❌ ~De ${brl(d.de)}~`);
-  if (d.por) l.push(`✅ *Por ${brl(d.por)}*${d.desconto ? `  (${d.desconto}% OFF)` : ""}`);
-  if (d.cupom) l.push(`🎟️ Cupom: *${d.cupom.toUpperCase()}*`);
-  l.push("", `🛒 Compre aqui: ${d.link || "(cole o link)"}`, "", "⚠️ Preço e estoque podem mudar a qualquer momento.");
+  const nomeLoja = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" }[d.loja] || "loja";
+  l.push(`🛍️ *${d.nome || "Produto"}*`, "");
+  if (d.de && d.por && d.de > d.por) l.push(`❌De: ~${brl(d.de)}~`);
+  if (d.por) l.push(`✅Por: *${brl(d.por)}*`);
+  if (d.cupom) l.push(`🎟️Cupom: *${d.cupom.toUpperCase()}*`);
+  l.push("", "🔗 Link para comprar:👇", d.link || "(cole o link)");
+  const cupons = $("linkCupons").value.trim();
+  if (cupons) l.push("", `🏷️ Resgate os cupons de desconto da ${nomeLoja} aqui👇 ${cupons}`);
+  l.push("", "⚠️ _Essa promoção pode aumentar ou esgotar a qualquer momento!_");
   return l.join("\n");
 }
 
@@ -265,7 +274,7 @@ function aplicarCompartilhado(texto, titulo) {
   if (!m) return false;
   const link = m[0].replace(/[)\].,;!]+$/, "");
   $("link").value = link;
-  const loja = lojaDoLink(link); if (loja) $("loja").value = loja;
+  const loja = lojaDoLink(link); if (loja) { $("loja").value = loja; carregarCupons(); }
   // o texto compartilhado pelas lojas costuma trazer o nome do produto
   let resto = (texto.replace(m[0], "") + " " + (titulo || "")).replace(/\s+/g, " ")
     .replace(/^(confira|olha|veja|olhe)( (esse|este|isso))?( produto)?( (na|no|em) [\w ]+?)?[:!]?\s*/i, "")
@@ -297,7 +306,7 @@ async function buscarProduto(link) {
     const j = await r.json();
     if (id !== buscaAtual) return;
     if (!r.ok) throw new Error(j.erro || "falhou");
-    if (j.loja && j.loja !== "outra") $("loja").value = j.loja;
+    if (j.loja && j.loja !== "outra") { $("loja").value = j.loja; carregarCupons(); }
     if (j.nome) $("nome").value = j.nome.slice(0, 140);
     const brlCampo = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
     if (j.preco) $("por").value = brlCampo(j.preco);
@@ -324,7 +333,7 @@ $("colar").onclick = async () => {
     if (!aplicarCompartilhado(t)) status("Não achei um link na área de transferência.", "erro");
   } catch (e) { status("Toque e segure no campo para colar.", "erro"); }
 };
-$("link").addEventListener("input", () => { const l = lojaDoLink($("link").value); if (l) $("loja").value = l; atualizar(); });
+$("link").addEventListener("input", () => { const l = lojaDoLink($("link").value); if (l && l !== $("loja").value) { $("loja").value = l; carregarCupons(); } atualizar(); });
 $("link").addEventListener("paste", () => setTimeout(() => { const v = $("link").value.match(/https?:\/\/\S+/); if (v) buscarProduto(v[0]); }, 50));
 
 /* ---------- foto + zoom + arrastar ---------- */
@@ -353,6 +362,14 @@ $("tela").addEventListener("pointermove", e => {
 $("tela").addEventListener("pointerup", () => { if (arrasto) { arrasto = null; atualizar(); } });
 
 /* ---------- enviar ---------- */
+// Envia só o texto: o WhatsApp monta a prévia com a foto do produto a partir do link.
+$("enviarTexto").onclick = async () => {
+  const texto = $("texto").value;
+  if (!$("link").value.trim()) { status("Cole o link do produto primeiro.", "erro"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  try { await navigator.clipboard.writeText(texto); } catch (e) {}
+  location.href = "https://wa.me/?text=" + encodeURIComponent(texto);
+  status("Abrindo o WhatsApp… escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
+};
 $("compartilhar").onclick = async () => {
   const texto = $("texto").value;
   if (!arquivoPronto) arquivoPronto = new File([await pngBlob()], nomeArquivo(), { type: "image/jpeg" });
@@ -380,12 +397,16 @@ $("limpar").onclick = () => {
   status(""); atualizar(); window.scrollTo({ top: 0, behavior: "smooth" });
 };
 
+function carregarCupons() { $("linkCupons").value = ler("cupons-" + $("loja").value); }
+$("loja").addEventListener("change", () => { carregarCupons(); atualizar(); });
+$("linkCupons").addEventListener("input", () => { guardar("cupons-" + $("loja").value, $("linkCupons").value.trim()); atualizar(); });
 for (const id of ["nome", "de", "por", "loja", "cupom", "chamada", "assinatura"]) $(id).addEventListener("input", atualizar);
 $("assinatura").addEventListener("input", () => guardar("assinatura", $("assinatura").value));
 $("chamada").addEventListener("input", () => guardar("chamada", $("chamada").value));
 $("texto").addEventListener("input", () => { textoEditado = true; });
 
 $("assinatura").value = ler("assinatura");
+carregarCupons();
 if (ler("chamada")) $("chamada").value = ler("chamada");
 
 /* ---------- instalar como app ---------- */
