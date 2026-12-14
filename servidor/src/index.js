@@ -2,9 +2,17 @@
 // GET /produto?url=<link de afiliado>  -> { loja, nome, imagem, preco, precoOriginal, fonte }
 // GET /img?url=<foto da loja>          -> a foto, liberada para o app desenhar na imagem
 //
+// GET  /fila                 -> { fila, config, ultimaBusca }     (precisa da chave do app)
+// POST /fila/atualizar       -> busca ofertas agora
+// POST /fila/<id>/enviada    -> tira da fila (enviada)  |  /fila/<id>/descartar
+// POST /config               -> salva palavras, desconto mínimo etc.
+//
 // Segredos (configurados com "npx wrangler secret put NOME"):
 //   SHOPEE_APP_ID, SHOPEE_SECRET          -> API de afiliados da Shopee
 //   ML_CLIENT_ID, ML_CLIENT_SECRET        -> aplicativo do Mercado Livre
+//   CHAVE_APP                             -> chave que o app usa para mexer na fila
+
+import { lerConfig, salvarConfig, lerFila, marcar, limparFila, atualizarFila } from "./fila.js";
 
 const ORIGENS = ["https://viegas1409.github.io", "http://localhost:8765"];
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -12,11 +20,17 @@ const HOSTS_LINK = /(^|\.)(amazon\.com\.br|amazon\.com|amzn\.to|amzn\.com|a\.co|
 const HOSTS_IMG = /(^|\.)(media-amazon\.com|ssl-images-amazon\.com|mlstatic\.com|susercontent\.com|shopee\.com\.br|shopeemobile\.com)$/i;
 
 export default {
+  // roda sozinho no horário do cron (wrangler.toml)
+  async scheduled(evento, env, ctx) {
+    ctx.waitUntil(atualizarFila(env, shopeeGQL));
+  },
+
   async fetch(req, env) {
     const origem = req.headers.get("Origin") || "";
     const cors = {
       "Access-Control-Allow-Origin": ORIGENS.includes(origem) ? origem : ORIGENS[0],
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, X-Chave",
       "Vary": "Origin",
     };
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -24,6 +38,10 @@ export default {
     try {
       if (u.pathname === "/produto") return json(await produto(u.searchParams.get("url") || "", env), 200, cors);
       if (u.pathname === "/img") return await imagem(u.searchParams.get("url") || "", cors);
+      if (u.pathname === "/fila" || u.pathname.startsWith("/fila/") || u.pathname === "/config") {
+        if (!env.CHAVE_APP || req.headers.get("X-Chave") !== env.CHAVE_APP) return json({ erro: "Chave do app incorreta" }, 401, cors);
+        return json(await rotasFila(req, u, env), 200, cors);
+      }
       if (u.pathname === "/") return json({ ok: true, shopee: !!env.SHOPEE_APP_ID, mercadolivre: !!env.ML_CLIENT_ID }, 200, cors);
       return new Response("não encontrado", { status: 404, headers: cors });
     } catch (e) {
@@ -31,6 +49,20 @@ export default {
     }
   },
 };
+
+async function rotasFila(req, u, env) {
+  if (u.pathname === "/fila" && req.method === "GET") {
+    return { fila: await lerFila(env), config: await lerConfig(env),
+             ultimaBusca: await env.DADOS.get("ultimaBusca", "json"), shopee: !!env.SHOPEE_APP_ID };
+  }
+  if (req.method !== "POST") throw new Error("Método não permitido");
+  if (u.pathname === "/config") return { config: await salvarConfig(env, await req.json()) };
+  if (u.pathname === "/fila/atualizar") return await atualizarFila(env, shopeeGQL);
+  if (u.pathname === "/fila/limpar") { await limparFila(env); return { ok: true }; }
+  const m = u.pathname.match(/^\/fila\/([\w-]+)\/(enviada|descartar)$/);
+  if (m) return await marcar(env, m[1], m[2]);
+  throw new Error("Rota desconhecida");
+}
 
 function json(obj, status, cors) {
   return new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" } });
@@ -122,7 +154,17 @@ async function shopee(link, env) {
   const [shopId, itemId] = [m[1], m[2]];
   if (!env.SHOPEE_APP_ID || !env.SHOPEE_SECRET) return { fonte: "shopee-sem-credencial" };
 
-  const query = `{ productOfferV2(shopId: ${shopId}, itemId: ${itemId}, limit: 1) { nodes { productName imageUrl priceMin priceMax priceDiscountRate } } }`;
+  const d = await shopeeGQL(env, `{ productOfferV2(shopId: ${shopId}, itemId: ${itemId}, limit: 1) { nodes { productName imageUrl priceMin priceMax priceDiscountRate } } }`);
+  const p = d?.productOfferV2?.nodes?.[0];
+  if (!p) throw new Error("A Shopee não encontrou este produto");
+  const preco = num(p.priceMin);
+  const desc = Number(p.priceDiscountRate) || 0;
+  return { nome: p.productName, imagem: p.imageUrl, preco,
+           precoOriginal: preco && desc > 0 && desc < 100 ? Math.round(preco / (1 - desc / 100) * 100) / 100 : null,
+           fonte: "API Shopee" };
+}
+
+async function shopeeGQL(env, query) {
   const corpo = JSON.stringify({ query });
   const ts = Math.floor(Date.now() / 1000);
   const assinatura = await sha256(env.SHOPEE_APP_ID + ts + corpo + env.SHOPEE_SECRET);
@@ -133,13 +175,7 @@ async function shopee(link, env) {
   });
   const j = await r.json();
   if (j.errors) throw new Error("Shopee: " + (j.errors[0].message || "erro na API"));
-  const p = j.data?.productOfferV2?.nodes?.[0];
-  if (!p) throw new Error("A Shopee não encontrou este produto");
-  const preco = num(p.priceMin);
-  const desc = Number(p.priceDiscountRate) || 0;
-  return { nome: p.productName, imagem: p.imageUrl, preco,
-           precoOriginal: preco && desc > 0 && desc < 100 ? Math.round(preco / (1 - desc / 100) * 100) / 100 : null,
-           fonte: "API Shopee" };
+  return j.data;
 }
 
 async function sha256(txt) {

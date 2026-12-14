@@ -2,3 +2,12 @@ name = "gerador-ofertas"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
+
+# guarda a fila de ofertas e a configuração
+[[kv_namespaces]]
+binding = "DADOS"
+id = "d420b48eb5cb4b92a5977ac56d67b214"
+
+# busca ofertas sozinho a cada 2 horas, das 8h às 22h (horário de Brasília = UTC-3)
+[triggers]
+crons = ["0 11-23/2,1 * * *"]

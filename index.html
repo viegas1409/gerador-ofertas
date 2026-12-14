@@ -37,13 +37,63 @@
   .acoes { display:flex; gap:10px; margin-top:10px; }
   #zoomBox { display:none; margin-top:10px; }
   input[type=range] { padding:0; border:0; accent-color:#7c3aed; }
+  .abas { display:flex; gap:6px; margin-top:10px; }
+  .abas button { width:auto; flex:1; background:rgba(255,255,255,.15); border:0; color:#fff; padding:8px; font-size:15px; }
+  .abas button.ativa { background:#fff; color:#7c3aed; }
+  .contador { background:#E11D48; color:#fff; border-radius:10px; padding:1px 7px; font-size:12px; margin-left:4px; }
+  .oferta { display:flex; gap:12px; }
+  .oferta img { width:92px; height:92px; object-fit:cover; border-radius:10px; background:#f1f1f4; flex:none; }
+  .oferta .info { min-width:0; flex:1; }
+  .oferta .nome { font-size:14px; font-weight:600; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .oferta .precos { margin-top:4px; font-size:14px; }
+  .oferta .precos s { color:#8a8a96; margin-right:6px; }
+  .oferta .precos b { color:#EE4D2D; font-size:17px; }
+  .selo { background:#E11D48; color:#fff; border-radius:6px; padding:1px 6px; font-size:12px; font-weight:700; margin-left:6px; }
+  .meta { font-size:12px; color:var(--sub); margin-top:3px; }
+  .acoesOferta { display:flex; gap:8px; margin-top:10px; }
+  .acoesOferta button { padding:10px 8px; font-size:14px; }
+  .acoesOferta .enviar { flex:2; background:#25D366; border-color:#25D366; color:#fff; }
+  .vazio { text-align:center; color:var(--sub); padding:30px 10px; }
+  details summary { font-weight:600; cursor:pointer; }
+  .chk { display:flex; gap:8px; align-items:center; margin-top:12px; font-weight:600; font-size:14px; }
+  .chk input { width:auto; }
   #instalar { display:none; background:#fff; color:#7c3aed; border:0; width:auto; padding:6px 12px; font-size:14px; float:right; margin-top:-4px; }
 </style>
 </head>
 <body>
-<header><button id="instalar">Instalar app</button><h1>Gerador de Ofertas</h1></header>
+<header><button id="instalar">Instalar app</button><h1>Gerador de Ofertas</h1>
+  <div class="abas"><button id="abaFila">Fila de ofertas<span class="contador" id="qtdFila" hidden></span></button><button id="abaCriar" class="ativa">Criar oferta</button></div>
+</header>
 
-<div class="wrap">
+<div class="wrap" id="telaFila" hidden>
+  <div class="card">
+    <div class="linha">
+      <button id="buscarAgora" style="flex:2;background:#7c3aed;border-color:#7c3aed;color:#fff">🔎 Buscar ofertas agora</button>
+      <button id="recarregarFila" style="flex:1">Atualizar</button>
+    </div>
+    <div id="statusFila" class="dica" style="margin-top:8px"></div>
+  </div>
+  <div id="listaFila"></div>
+
+  <div class="card">
+    <details id="cfgBox">
+      <summary>⚙️ Configurar busca automática</summary>
+      <label for="chave">Chave do app</label>
+      <input id="chave" type="password" autocomplete="off" placeholder="cole a chave uma vez">
+      <label for="cfgPalavras">O que procurar (separe por vírgula)</label>
+      <textarea id="cfgPalavras" style="min-height:70px" placeholder="casa, cozinha, beleza"></textarea>
+      <div class="linha">
+        <div><label for="cfgDesconto">Desconto mín. (%)</label><input id="cfgDesconto" inputmode="numeric"></div>
+        <div><label for="cfgNota">Nota mín.</label><input id="cfgNota" inputmode="decimal"></div>
+        <div><label for="cfgPor">Por busca</label><input id="cfgPor" inputmode="numeric"></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="cfgAtivo"> Buscar sozinho a cada 2 horas</label>
+      <div class="acoes"><button id="salvarCfg">Salvar configuração</button></div>
+    </details>
+  </div>
+</div>
+
+<div class="wrap" id="telaCriar">
   <div class="card">
     <label for="link">Link de afiliado</label>
     <div class="linha">
@@ -242,15 +292,15 @@ function desenhar() {
   if (d.assinatura) { ctx.fillStyle = "#6b6b78"; ctx.font = `600 30px ${FONTE}`; ctx.fillText(d.assinatura, W / 2, by + bh + 20); }
 }
 
-function gerarTexto() {
-  const d = dados(), l = [];
+function gerarTexto() { return textoOferta(dados(), $("linkCupons").value.trim()); }
+function textoOferta(d, cupons) {
+  const l = [];
   const nomeLoja = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" }[d.loja] || "loja";
   l.push(`🛍️ *${d.nome || "Produto"}*`, "");
   if (d.de && d.por && d.de > d.por) l.push(`❌De: ~${brl(d.de)}~`);
   if (d.por) l.push(`✅Por: *${brl(d.por)}*`);
   if (d.cupom) l.push(`🎟️Cupom: *${d.cupom.toUpperCase()}*`);
   l.push("", "🔗 Link para comprar:👇", d.link || "(cole o link)");
-  const cupons = $("linkCupons").value.trim();
   if (cupons) l.push("", `🏷️ Resgate os cupons de desconto da ${nomeLoja} aqui👇 ${cupons}`);
   l.push("", "⚠️ _Essa promoção pode aumentar ou esgotar a qualquer momento!_");
   return l.join("\n");
@@ -415,7 +465,119 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); pedido
 $("instalar").onclick = async () => { if (!pedidoInstalar) return; pedidoInstalar.prompt(); await pedidoInstalar.userChoice; pedidoInstalar = null; $("instalar").style.display = "none"; };
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
 
+/* ================= FILA DE OFERTAS (versão 2) ================= */
+let filaAtual = [];
+const chave = () => $("chave").value.trim();
+async function api(caminho, corpo) {
+  const r = await fetch(SERVIDOR + caminho, {
+    method: corpo === undefined ? "GET" : "POST",
+    headers: { "X-Chave": chave(), "Content-Type": "application/json" },
+    body: corpo === undefined ? undefined : JSON.stringify(corpo),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || "erro " + r.status);
+  return j;
+}
+function mostrarAba(qual) {
+  $("telaFila").hidden = qual !== "fila"; $("telaCriar").hidden = qual !== "criar";
+  document.querySelector(".rodape").style.display = qual === "criar" ? "flex" : "none";
+  $("abaFila").classList.toggle("ativa", qual === "fila"); $("abaCriar").classList.toggle("ativa", qual === "criar");
+  guardar("aba", qual);
+  if (qual === "fila") carregarFila();
+}
+$("abaFila").onclick = () => mostrarAba("fila");
+$("abaCriar").onclick = () => mostrarAba("criar");
+
+function statusFila(t, tipo = "") { $("statusFila").textContent = t; $("statusFila").style.color = tipo === "erro" ? "#b91c1c" : tipo === "bom" ? "#15803d" : ""; }
+const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const quandoTxt = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dia(s)`; };
+
+function desenharFila() {
+  const n = filaAtual.length;
+  $("qtdFila").hidden = !n; $("qtdFila").textContent = n;
+  if (!n) { $("listaFila").innerHTML = `<div class="card vazio">Nenhuma oferta na fila agora.<br>Toque em <b>Buscar ofertas agora</b> ou espere a próxima busca automática.</div>`; return; }
+  $("listaFila").innerHTML = filaAtual.map(o => `
+    <div class="card" data-id="${esc(o.id)}">
+      <div class="oferta">
+        <img src="${esc(o.imagem)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+        <div class="info">
+          <div class="nome">${esc(o.nome)}</div>
+          <div class="precos">${o.precoOriginal ? `<s>${brl(o.precoOriginal)}</s>` : ""}<b>${brl(o.preco)}</b>${o.desconto ? `<span class="selo">-${Math.round(o.desconto)}%</span>` : ""}</div>
+          <div class="meta">⭐ ${o.nota || "-"} · ${o.vendas ? o.vendas.toLocaleString("pt-BR") + " vendidos" : ""} · ${esc(o.palavra || "")} · ${quandoTxt(o.criada)}</div>
+        </div>
+      </div>
+      <div class="acoesOferta">
+        <button class="descartar">Descartar</button>
+        <button class="editar">Editar</button>
+        <button class="enviar">Enviar ✓</button>
+      </div>
+    </div>`).join("");
+}
+async function carregarFila() {
+  if (!SERVIDOR.startsWith("http")) return;
+  if (!chave()) { $("cfgBox").open = true; statusFila("Cole a chave do app em Configurar (só uma vez).", "erro"); desenharFila(); return; }
+  statusFila("Carregando…");
+  try {
+    const j = await api("/fila");
+    filaAtual = j.fila || [];
+    const c = j.config;
+    $("cfgPalavras").value = c.palavras.join(", "); $("cfgDesconto").value = c.descontoMin;
+    $("cfgNota").value = c.notaMin; $("cfgPor").value = c.porPalavra; $("cfgAtivo").checked = c.ativo;
+    const ub = j.ultimaBusca;
+    let t = !j.shopee ? "⚠️ Falta ligar a API da Shopee (credenciais). A fila só enche depois disso."
+          : ub ? `Última busca ${quandoTxt(ub.quando)}: ${ub.novas} nova(s).` + (ub.erros?.length ? " Erros: " + ub.erros.join("; ") : "") : "Ainda não houve busca.";
+    statusFila(t, !j.shopee || ub?.erros?.length ? "erro" : "");
+    desenharFila();
+  } catch (e) { statusFila("Não deu para carregar a fila: " + e.message, "erro"); }
+}
+$("recarregarFila").onclick = carregarFila;
+$("buscarAgora").onclick = async () => {
+  $("buscarAgora").disabled = true; statusFila("Buscando ofertas na Shopee… (pode levar até 1 minuto)");
+  try { const j = await api("/fila/atualizar", {}); await carregarFila(); statusFila(j.aviso ? j.aviso : `${j.novas} oferta(s) nova(s).`, j.aviso ? "erro" : "bom"); }
+  catch (e) { statusFila("Erro na busca: " + e.message, "erro"); }
+  $("buscarAgora").disabled = false;
+};
+$("salvarCfg").onclick = async () => {
+  guardar("chave", chave());
+  try {
+    await api("/config", { palavras: $("cfgPalavras").value.split(","), descontoMin: $("cfgDesconto").value,
+                           notaMin: String($("cfgNota").value).replace(",", "."), porPalavra: $("cfgPor").value, ativo: $("cfgAtivo").checked });
+    statusFila("Configuração salva!", "bom"); carregarFila();
+  } catch (e) { statusFila("Não salvou: " + e.message, "erro"); }
+};
+$("chave").addEventListener("change", () => { guardar("chave", chave()); carregarFila(); });
+
+function ofertaPara(o) {
+  return { nome: o.nome, de: o.precoOriginal, por: o.preco, cupom: "", link: o.link, loja: o.loja };
+}
+async function tirarDaFila(id, acao) {
+  filaAtual = filaAtual.filter(o => o.id !== id); desenharFila();
+  try { await api(`/fila/${encodeURIComponent(id)}/${acao}`, {}); } catch (e) { statusFila("Aviso: " + e.message, "erro"); }
+}
+$("listaFila").addEventListener("click", e => {
+  const card = e.target.closest("[data-id]"); if (!card) return;
+  const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
+  if (e.target.classList.contains("enviar")) {
+    const texto = textoOferta(ofertaPara(o), ler("cupons-" + o.loja));
+    try { navigator.clipboard.writeText(texto); } catch (err) {}
+    tirarDaFila(o.id, "enviada");
+    location.href = "https://wa.me/?text=" + encodeURIComponent(texto);
+  } else if (e.target.classList.contains("descartar")) {
+    tirarDaFila(o.id, "descartar");
+  } else if (e.target.classList.contains("editar")) {
+    $("link").value = o.link; $("nome").value = o.nome; $("loja").value = o.loja; carregarCupons();
+    const bc = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+    $("por").value = bc(o.preco); $("de").value = bc(o.precoOriginal); $("cupom").value = "";
+    textoEditado = false; atualizar();
+    if (o.imagem) carregarFotoUrl(o.imagem);
+    tirarDaFila(o.id, "enviada");
+    mostrarAba("criar"); status("Oferta da fila carregada. Ajuste e envie.", "bom");
+  }
+});
+
+$("chave").value = ler("chave");
 atualizar();
+mostrarAba(params.has("text") || params.has("url") ? "criar" : (ler("aba") || "fila"));
 </script>
 </body>
 </html>
