@@ -137,13 +137,32 @@ async function amazon(link) {
   const nome = limpa(pega(/id="productTitle"[^>]*>([\s\S]*?)<\/span>/));
   const imagem = pega(/id="landingImage"[^>]*data-old-hires="([^"]+)"/) || pega(/data-old-hires="([^"]+)"/) ||
                  pega(/"hiRes":"(https:[^"]+)"/) || pega(/id="landingImage"[^>]*src="([^"]+)"/);
-  // bloco de preço principal
-  const i = h.search(/id="(corePriceDisplay_desktop_feature_div|corePrice_feature_div|apex_desktop)"/);
+  // bloco de preço principal, na ordem de preferência
+  let i = -1;
+  for (const id of ["corePriceDisplay_desktop_feature_div", "apex_desktop", "corePrice_feature_div"]) {
+    i = h.indexOf(`id="${id}"`); if (i >= 0) break;
+  }
   const bloco = i >= 0 ? h.slice(i, i + 15000) : h;
-  const atual = bloco.match(/class="a-price[^"]*priceToPay[^"]*"[\s\S]*?class="a-offscreen">([^<]+)</) ||
-                bloco.match(/class="a-price(?![^"]*a-text-price)[^"]*"[^>]*>\s*<span class="a-offscreen">([^<]+)</) || [];
-  const preco = num(atual[1]);
-  const precoOriginal = num((bloco.match(/class="a-price a-text-price"[^>]*>\s*<span class="a-offscreen">([^<]+)</) || bloco.match(/basisPrice[\s\S]*?class="a-offscreen">([^<]+)</) || [])[1]);
+  // preço atual: vários formatos usados pela Amazon
+  let preco = null;
+  const rotulo = bloco.match(/id="apex-pricetopay-accessibility-label"[^>]*>\s*(R\$[^<]*?\d[\d.,]*)/);
+  if (rotulo) preco = num(rotulo[1].replace(/&nbsp;/g, " ").match(/R\$\s*([\d.,]+)/)[1]);
+  if (!preco) {
+    const pt = bloco.match(/priceToPay[\s\S]{0,600}?class="a-price-whole">([\d.]+)[\s\S]{0,200}?class="a-price-fraction">(\d+)/);
+    if (pt) preco = num(pt[1] + "," + pt[2]);
+  }
+  if (!preco) {
+    const m = bloco.match(/class="a-price[^"]*priceToPay[^"]*"[\s\S]*?class="a-offscreen">\s*([^<\s][^<]*)</) ||
+              bloco.match(/class="a-price(?![^"]*a-text-price)[^"]*"[^>]*>\s*<span class="a-offscreen">\s*([^<\s][^<]*)</);
+    if (m) preco = num(m[1]);
+  }
+  // preço "De" (riscado): formatos antigo e novo da Amazon
+  const reDe = [/class="a-price a-text-price[^"]*apex-basisprice-value[^"]*"[^>]*>\s*<span class="a-offscreen">([^<]+)</,
+                /class="a-price a-text-price"[^>]*data-a-strike="true"[^>]*>\s*<span class="a-offscreen">([^<]+)</,
+                /class="a-price a-text-price"[^>]*>\s*<span class="a-offscreen">([^<]+)</,
+                /basisPrice[\s\S]{0,800}?class="a-offscreen">([^<]+)</];
+  let precoOriginal = null;
+  for (const re of reDe) { const m = bloco.match(re); if (m) { precoOriginal = num(m[1]); break; } }
   return { nome, imagem, preco, precoOriginal, fonte: "página da Amazon" };
 }
 

@@ -140,7 +140,7 @@
 
   <div class="card">
     <h2>Imagem (opcional)</h2>
-    <p class="dica" style="margin:0 0 10px">O botão <b>Enviar no WhatsApp</b> manda só o texto: o WhatsApp mostra a foto do produto pela prévia do link. Use <b>Com imagem</b> se quiser mandar esta arte.</p>
+    <p class="dica" style="margin:0 0 10px">O botão <b>Enviar no WhatsApp</b> manda a foto do produto com o texto na legenda (sem foto, vai só o texto com a prévia do link). Use <b>Com imagem</b> se quiser mandar esta arte em vez da foto.</p>
     <canvas id="tela" width="1080" height="1350"></canvas>
   </div>
 
@@ -173,6 +173,7 @@ const $ = id => document.getElementById(id);
 const W = 1080, H = 1350;
 const ctx = $("tela").getContext("2d");
 let foto = null, zoom = 1, panX = 0, panY = 0, textoEditado = false;
+let fotoArquivo = null, fotoDoArquivo = null;  // foto do produto pronta para envio
 
 const TEMAS = {
   shopee:       { nome:"SHOPEE",        fundo:"#EE4D2D", fundo2:"#FF7337", topoTxt:"#fff",    destaque:"#EE4D2D", cta:"#EE4D2D", ctaTxt:"#fff" },
@@ -316,6 +317,7 @@ function nomeArquivo() {
   return (dados().nome || "oferta").normalize("NFD").replace(/[^\w\s-]/g, "").trim().slice(0, 40).replace(/\s+/g, "-").toLowerCase() + ".jpg";
 }
 function atualizar() {
+  prepararFotoArquivo();
   desenhar();
   if (!textoEditado) $("texto").value = gerarTexto();
   clearTimeout(timerArq);
@@ -422,8 +424,27 @@ $("tela").addEventListener("pointerup", () => { if (arrasto) { arrasto = null; a
 // Envia só o texto: o WhatsApp monta a prévia com a foto do produto a partir do link.
 // Abre a janela de compartilhar do celular (WhatsApp, WhatsApp Business...) com a mensagem pronta.
 // Devolve "ok" (escolheu um app), "cancelou" ou "whatsapp" (sem janela de compartilhar: abriu o WhatsApp direto).
-async function enviarMensagem(texto) {
+// Foto do produto pronta para envio (quadrada, fundo branco), refeita quando a foto muda.
+function prepararFotoArquivo() {
+  if (foto === fotoDoArquivo) return;
+  fotoDoArquivo = foto; fotoArquivo = null;
+  if (!foto) return;
+  const c = document.createElement("canvas"); c.width = c.height = 1080;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 1080, 1080);
+  const k = Math.min(1000 / foto.naturalWidth, 1000 / foto.naturalHeight);
+  const w = foto.naturalWidth * k, h = foto.naturalHeight * k;
+  g.drawImage(foto, (1080 - w) / 2, (1080 - h) / 2, w, h);
+  const alvo = foto;
+  try { c.toBlob(b => { if (b && fotoDoArquivo === alvo) fotoArquivo = new File([b], "produto.jpg", { type: "image/jpeg" }); }, "image/jpeg", 0.92); } catch (e) {}
+}
+// Com foto: manda a foto com o texto na legenda (sem o cartão grande do link).
+// Sem foto: manda só o texto (o WhatsApp monta a prévia do link).
+async function enviarMensagem(texto, arquivo) {
   navigator.clipboard?.writeText(texto).catch(() => {});
+  if (arquivo && navigator.canShare && navigator.canShare({ files: [arquivo], text: texto })) {
+    try { await navigator.share({ files: [arquivo], text: texto }); return "ok"; }
+    catch (e) { if (e.name === "AbortError") return "cancelou"; }
+  }
   if (navigator.share && (!navigator.canShare || navigator.canShare({ text: texto }))) {
     try { await navigator.share({ text: texto }); return "ok"; }
     catch (e) { if (e.name === "AbortError") return "cancelou"; }
@@ -434,8 +455,8 @@ async function enviarMensagem(texto) {
 $("enviarTexto").onclick = async () => {
   const texto = $("texto").value;
   if (!$("link").value.trim()) { status("Cole o link do produto primeiro.", "erro"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-  const r = await enviarMensagem(texto);
-  if (r !== "cancelou") status("Escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
+  const r = await enviarMensagem(texto, fotoArquivo);
+  if (r !== "cancelou") status(fotoArquivo ? "Escolha o WhatsApp e o grupo. A foto vai com o texto na legenda." : "Escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
 };
 $("compartilhar").onclick = async () => {
   const texto = $("texto").value;
@@ -509,7 +530,17 @@ function statusFila(t, tipo = "") { $("statusFila").textContent = t; $("statusFi
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const quandoTxt = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dia(s)`; };
 
+const fotosFila = new Map();
+function baixarFotosFila() {
+  for (const o of filaAtual) {
+    if (!o.imagem || fotosFila.has(o.id)) continue;
+    fotosFila.set(o.id, null);
+    fetch(SERVIDOR + "/img?url=" + encodeURIComponent(o.imagem)).then(r => r.ok ? r.blob() : null)
+      .then(b => { if (b) fotosFila.set(o.id, new File([b], "produto.jpg", { type: b.type || "image/jpeg" })); }).catch(() => {});
+  }
+}
 function desenharFila() {
+  baixarFotosFila();
   const n = filaAtual.length;
   $("qtdFila").hidden = !n; $("qtdFila").textContent = n;
   if (!n) { $("listaFila").innerHTML = `<div class="card vazio">Nenhuma oferta na fila agora.<br>Toque em <b>Buscar ofertas agora</b> ou espere a próxima busca automática.</div>`; return; }
@@ -576,7 +607,7 @@ $("listaFila").addEventListener("click", e => {
   const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
   if (e.target.classList.contains("enviar")) {
     const texto = textoOferta(ofertaPara(o), ler("cupons-" + o.loja));
-    enviarMensagem(texto).then(r => { if (r !== "cancelou") tirarDaFila(o.id, "enviada"); });
+    enviarMensagem(texto, fotosFila.get(o.id)).then(r => { if (r !== "cancelou") tirarDaFila(o.id, "enviada"); });
   } else if (e.target.classList.contains("descartar")) {
     tirarDaFila(o.id, "descartar");
   } else if (e.target.classList.contains("editar")) {
