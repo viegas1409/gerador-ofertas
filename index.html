@@ -413,12 +413,22 @@ $("tela").addEventListener("pointerup", () => { if (arrasto) { arrasto = null; a
 
 /* ---------- enviar ---------- */
 // Envia só o texto: o WhatsApp monta a prévia com a foto do produto a partir do link.
+// Abre a janela de compartilhar do celular (WhatsApp, WhatsApp Business...) com a mensagem pronta.
+// Devolve "ok" (escolheu um app), "cancelou" ou "whatsapp" (sem janela de compartilhar: abriu o WhatsApp direto).
+async function enviarMensagem(texto) {
+  navigator.clipboard?.writeText(texto).catch(() => {});
+  if (navigator.share && (!navigator.canShare || navigator.canShare({ text: texto }))) {
+    try { await navigator.share({ text: texto }); return "ok"; }
+    catch (e) { if (e.name === "AbortError") return "cancelou"; }
+  }
+  location.href = "https://wa.me/?text=" + encodeURIComponent(texto);
+  return "whatsapp";
+}
 $("enviarTexto").onclick = async () => {
   const texto = $("texto").value;
   if (!$("link").value.trim()) { status("Cole o link do produto primeiro.", "erro"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-  try { await navigator.clipboard.writeText(texto); } catch (e) {}
-  location.href = "https://wa.me/?text=" + encodeURIComponent(texto);
-  status("Abrindo o WhatsApp… escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
+  const r = await enviarMensagem(texto);
+  if (r !== "cancelou") status("Escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
 };
 $("compartilhar").onclick = async () => {
   const texto = $("texto").value;
@@ -559,9 +569,7 @@ $("listaFila").addEventListener("click", e => {
   const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
   if (e.target.classList.contains("enviar")) {
     const texto = textoOferta(ofertaPara(o), ler("cupons-" + o.loja));
-    try { navigator.clipboard.writeText(texto); } catch (err) {}
-    tirarDaFila(o.id, "enviada");
-    location.href = "https://wa.me/?text=" + encodeURIComponent(texto);
+    enviarMensagem(texto).then(r => { if (r !== "cancelou") tirarDaFila(o.id, "enviada"); });
   } else if (e.target.classList.contains("descartar")) {
     tirarDaFila(o.id, "descartar");
   } else if (e.target.classList.contains("editar")) {
