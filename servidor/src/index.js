@@ -14,7 +14,7 @@
 
 import { lerConfig, salvarConfig, lerFila, marcar, limparFila, atualizarFila } from "./fila.js";
 
-const ORIGENS = ["https://viegas1409.github.io", "http://localhost:8765"];
+const ORIGENS = ["https://geradordeofertas.pages.dev", "https://viegas1409.github.io", "http://localhost:8765"];
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const HOSTS_LINK = /(^|\.)(amazon\.com\.br|amazon\.com|amzn\.to|amzn\.com|a\.co|shopee\.com\.br|shp\.ee|mercadolivre\.com\.br|mercadolivre\.com|meli\.la|mercadolibre\.com)$/i;
 const HOSTS_IMG = /(^|\.)(media-amazon\.com|ssl-images-amazon\.com|mlstatic\.com|susercontent\.com|shopee\.com\.br|shopeemobile\.com)$/i;
