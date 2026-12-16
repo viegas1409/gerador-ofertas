@@ -458,7 +458,9 @@ $("tela").addEventListener("pointerup", () => { if (arrasto) { arrasto = null; a
 
 /* ---------- enviar ---------- */
 // Envia só o texto: o WhatsApp monta a prévia com a foto do produto a partir do link.
-// Foto do produto em JPG quadrado (melhor qualidade no WhatsApp), preparada antes do toque no botão.
+// Abre a janela de compartilhar do celular (WhatsApp, WhatsApp Business...) com a mensagem pronta.
+// Devolve "ok" (escolheu um app), "cancelou" ou "whatsapp" (sem janela de compartilhar: abriu o WhatsApp direto).
+// Foto do produto pronta para envio (quadrada, fundo branco), refeita quando a foto muda.
 function prepararFotoArquivo() {
   if (foto === fotoDoArquivo) return;
   fotoDoArquivo = foto; fotoArquivo = null;
