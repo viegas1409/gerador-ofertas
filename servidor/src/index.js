@@ -2,17 +2,18 @@
 // GET /produto?url=<link de afiliado>  -> { loja, nome, imagem, preco, precoOriginal, fonte }
 // GET /img?url=<foto da loja>          -> a foto, liberada para o app desenhar na imagem
 //
-// GET  /fila                 -> { fila, config, ultimaBusca }     (precisa da chave do app)
-// POST /fila/atualizar       -> busca ofertas agora
+// GET  /fila                 -> { fila, config, robos }     (precisa da chave do app)
+// POST /fila/atualizar       -> roda os robôs agora
 // POST /fila/<id>/enviada    -> tira da fila (enviada)  |  /fila/<id>/descartar
-// POST /config               -> salva palavras, desconto mínimo etc.
+// POST /config               -> salva nichos, intervalo de cada robô, desconto mínimo etc.
 //
 // Segredos (configurados com "npx wrangler secret put NOME"):
 //   SHOPEE_APP_ID, SHOPEE_SECRET          -> API de afiliados da Shopee
 //   ML_CLIENT_ID, ML_CLIENT_SECRET        -> aplicativo do Mercado Livre
+//   AMAZON_ID, AMAZON_SECRET, AMAZON_TAG  -> Creators API da Amazon e a tag de afiliado
 //   CHAVE_APP                             -> chave que o app usa para mexer na fila
 
-import { lerConfig, salvarConfig, lerFila, marcar, limparFila, atualizarFila } from "./fila.js";
+import { lerConfig, salvarConfig, lerFila, marcar, limparFila, atualizarFila, lerRobos } from "./fila.js";
 
 const ORIGENS = ["https://geradordeofertas.pages.dev", "https://viegas1409.github.io", "http://localhost:8765"];
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -22,7 +23,7 @@ const HOSTS_IMG = /(^|\.)(media-amazon\.com|ssl-images-amazon\.com|mlstatic\.com
 export default {
   // roda sozinho no horário do cron (wrangler.toml)
   async scheduled(evento, env, ctx) {
-    ctx.waitUntil(atualizarFila(env, shopeeGQL));
+    ctx.waitUntil(atualizarFila(env));
   },
 
   async fetch(req, env) {
@@ -42,7 +43,7 @@ export default {
         if (!env.CHAVE_APP || req.headers.get("X-Chave") !== env.CHAVE_APP) return json({ erro: "Chave do app incorreta" }, 401, cors);
         return json(await rotasFila(req, u, env), 200, cors);
       }
-      if (u.pathname === "/") return json({ ok: true, shopee: !!env.SHOPEE_APP_ID, mercadolivre: !!env.ML_CLIENT_ID }, 200, cors);
+      if (u.pathname === "/") return json({ ok: true, shopee: !!env.SHOPEE_APP_ID, mercadolivre: !!env.ML_CLIENT_ID, amazon: !!env.AMAZON_ID }, 200, cors);
       return new Response("não encontrado", { status: 404, headers: cors });
     } catch (e) {
       return json({ erro: String(e.message || e).slice(0, 300) }, 400, cors);
@@ -53,11 +54,11 @@ export default {
 async function rotasFila(req, u, env) {
   if (u.pathname === "/fila" && req.method === "GET") {
     return { fila: await lerFila(env), config: await lerConfig(env),
-             ultimaBusca: await env.DADOS.get("ultimaBusca", "json"), shopee: !!env.SHOPEE_APP_ID };
+             robos: await lerRobos(env) };
   }
   if (req.method !== "POST") throw new Error("Método não permitido");
   if (u.pathname === "/config") return { config: await salvarConfig(env, await req.json()) };
-  if (u.pathname === "/fila/atualizar") return await atualizarFila(env, shopeeGQL);
+  if (u.pathname === "/fila/atualizar") return await atualizarFila(env, { agora: true });
   if (u.pathname === "/fila/limpar") { await limparFila(env); return { ok: true }; }
   const m = u.pathname.match(/^\/fila\/([\w-]+)\/(enviada|descartar)$/);
   if (m) return await marcar(env, m[1], m[2]);
@@ -183,7 +184,7 @@ async function shopee(link, env) {
            fonte: "API Shopee" };
 }
 
-async function shopeeGQL(env, query) {
+export async function shopeeGQL(env, query) {
   const corpo = JSON.stringify({ query });
   const ts = Math.floor(Date.now() / 1000);
   const assinatura = await sha256(env.SHOPEE_APP_ID + ts + corpo + env.SHOPEE_SECRET);
@@ -217,6 +218,15 @@ async function tokenMercadoLivre(env) {
   return tokenML.valor;
 }
 
+// devolve uma função que consulta a API; null quando a loja não responde aquela consulta
+export async function mlApi(env) {
+  const tk = await tokenMercadoLivre(env);
+  return async p => {
+    const r = await fetch("https://api.mercadolibre.com" + p, { headers: { Authorization: "Bearer " + tk } });
+    return r.ok ? r.json() : null;
+  };
+}
+
 async function mercadoLivre(link, env) {
   const u = new URL(link);
   let item = (u.searchParams.get("item_id") || u.searchParams.get("wid") || "").replace("-", "") ||
@@ -239,11 +249,7 @@ async function mercadoLivre(link, env) {
     if (!item && !catalogo) throw new Error("Não achei o código do produto no link do Mercado Livre");
   }
 
-  const tk = await tokenMercadoLivre(env);
-  const get = async p => {
-    const r = await fetch("https://api.mercadolibre.com" + p, { headers: { Authorization: "Bearer " + tk } });
-    return r.ok ? r.json() : null;
-  };
+  const get = await mlApi(env);
   if (item) {
     const it = await get(`/items/${item}`);
     if (it && it.title) {
