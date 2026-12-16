@@ -12,7 +12,7 @@
 //   ML_CLIENT_ID, ML_CLIENT_SECRET        -> aplicativo do Mercado Livre
 //   CHAVE_APP                             -> chave que o app usa para mexer na fila
 
-import { lerConfig, salvarConfig, lerFila, marcar, limparFila, atualizarFila } from "./fila.js"; import { diagnostico } from "./diag.js";
+import { lerConfig, salvarConfig, lerFila, marcar, limparFila, atualizarFila } from "./fila.js";
 
 const ORIGENS = ["https://geradordeofertas.pages.dev", "https://viegas1409.github.io", "http://localhost:8765"];
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -35,7 +35,7 @@ export default {
     };
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const u = new URL(req.url);
-    try { if (u.pathname === "/diag") return json(await diagnostico(u.searchParams.get("url") || "", UA), 200, cors);
+    try {
       if (u.pathname === "/produto") return json(await produto(u.searchParams.get("url") || "", env), 200, cors);
       if (u.pathname === "/img") return await imagem(u.searchParams.get("url") || "", cors);
       if (u.pathname === "/fila" || u.pathname.startsWith("/fila/") || u.pathname === "/config") {
@@ -271,13 +271,13 @@ async function paginaMercadoLivre(link) {
 }
 
 export function lerPaginaML(h) {
-  // página de afiliado: o primeiro cartão ("polycard") é o produto do link
-  const card = objetoDepois(h, '"polycard":');
+  // página de afiliado: o produto do link fica no bloco "card-featured"; o resto são recomendações
+  const p = h.indexOf('"id":"card-featured"'), card = p < 0 ? null : objetoDepois(h.slice(p), '"polycards":[');
   if (card) {
     const comp = t => (card.components || []).find(c => c.type === t)?.[t];
     const meta = card.metadata || {}, preco = comp("price") || {};
     const foto = card.pictures?.pictures?.[0]?.id;
-    return { nome: limpa(comp("title")?.text), imagem: foto ? `https://http2.mlstatic.com/D_NQ_NP_2X_${foto}-F.jpg` : metaTag(h, "og:image"),
+    return { nome: limpa(comp("title")?.text) || metaTag(h, "og:title").replace(/ - R\$ [\d.,]+$/, ""), imagem: foto ? `https://http2.mlstatic.com/D_NQ_NP_2X_${foto}-F.jpg` : metaTag(h, "og:image"),
              preco: preco.current_price?.value || null, precoOriginal: preco.previous_price?.value || null,
              item: /^MLB\d+$/.test(meta.id) ? meta.id : "", catalogo: /^MLB\d+$/.test(meta.product_id) ? meta.product_id : "",
              fonte: "página do Mercado Livre" };
