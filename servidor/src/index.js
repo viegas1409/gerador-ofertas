@@ -219,11 +219,25 @@ async function tokenMercadoLivre(env) {
 
 async function mercadoLivre(link, env) {
   const u = new URL(link);
-  const item = (u.searchParams.get("item_id") || u.searchParams.get("wid") || "").replace("-", "") ||
+  let item = (u.searchParams.get("item_id") || u.searchParams.get("wid") || "").replace("-", "") ||
                (link.match(/MLB-?(\d{6,})/) && !/\/p\/MLB/.test(link) ? "MLB" + link.match(/MLB-?(\d{6,})/)[1] : "");
-  const catalogo = (link.match(/\/p\/(MLB\d+)/) || [])[1];
-  if (!item && !catalogo) throw new Error("Não achei o código do produto no link do Mercado Livre");
-  if (!env.ML_CLIENT_ID || !env.ML_CLIENT_SECRET) return { fonte: "ml-sem-credencial" };
+  let catalogo = (link.match(/\/p\/(MLB\d+)/) || [])[1];
+  const temCredencial = !!(env.ML_CLIENT_ID && env.ML_CLIENT_SECRET);
+
+  // Link de afiliado (meli.la) abre a página /social/..., onde o produto está dentro
+  // da página e não no endereço. Sem credencial da API, os dados também vêm da página.
+  let daPagina = null;
+  if ((!item && !catalogo) || !temCredencial) {
+    daPagina = await paginaMercadoLivre(link);
+    if (daPagina.nome && daPagina.preco) return daPagina;
+    item = item || daPagina.item;
+    catalogo = catalogo || daPagina.catalogo;
+    if (!temCredencial) {
+      if (daPagina.nome) return daPagina;
+      throw new Error("Abri o link, mas não achei o produto na página do Mercado Livre");
+    }
+    if (!item && !catalogo) throw new Error("Não achei o código do produto no link do Mercado Livre");
+  }
 
   const tk = await tokenMercadoLivre(env);
   const get = async p => {
@@ -246,6 +260,57 @@ async function mercadoLivre(link, env) {
     }
   }
   throw new Error("O Mercado Livre não devolveu este produto");
+}
+
+// Lê o produto em destaque na página. Se o Mercado Livre recusar o acesso, avisa e para.
+async function paginaMercadoLivre(link) {
+  const r = await fetch(link, { headers: { "User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9", "Accept": "text/html" } });
+  if (/verification|verify|login/i.test(new URL(r.url || link).pathname)) throw new Error("O Mercado Livre pediu verificação para abrir o link");
+  if (!r.ok) throw new Error("O Mercado Livre bloqueou a consulta (erro " + r.status + ")");
+  return lerPaginaML(await r.text());
+}
+
+export function lerPaginaML(h) {
+  // página de afiliado: o primeiro cartão ("polycard") é o produto do link
+  const card = objetoDepois(h, '"polycard":');
+  if (card) {
+    const comp = t => (card.components || []).find(c => c.type === t)?.[t];
+    const meta = card.metadata || {}, preco = comp("price") || {};
+    const foto = card.pictures?.pictures?.[0]?.id;
+    return { nome: limpa(comp("title")?.text), imagem: foto ? `https://http2.mlstatic.com/D_NQ_NP_2X_${foto}-F.jpg` : metaTag(h, "og:image"),
+             preco: preco.current_price?.value || null, precoOriginal: preco.previous_price?.value || null,
+             item: /^MLB\d+$/.test(meta.id) ? meta.id : "", catalogo: /^MLB\d+$/.test(meta.product_id) ? meta.product_id : "",
+             fonte: "página do Mercado Livre" };
+  }
+  // página normal de produto
+  const ehProduto = /ui-pdp-title/.test(h);
+  const titulo = h.match(/<h1[^>]*ui-pdp-title[^>]*>([\s\S]*?)<\/h1>/);
+  const atual = h.match(/<meta[^>]*itemprop="price"[^>]*content="([\d.]+)"/);
+  const antigo = h.match(/"original_price"\s*:\s*([\d.]+)/);
+  return { nome: titulo ? limpa(titulo[1].replace(/<[^>]+>/g, "")) : "", imagem: ehProduto ? metaTag(h, "og:image") : "",
+           preco: ehProduto && atual ? Number(atual[1]) : null, precoOriginal: ehProduto && antigo ? Number(antigo[1]) : null,
+           item: "", catalogo: "", fonte: "página do Mercado Livre" };
+}
+
+function metaTag(h, nome) {
+  const m = h.match(new RegExp(`<meta[^>]*property="${nome}"[^>]*content="([^"]+)"`));
+  return m ? limpa(m[1]) : "";
+}
+
+// recorta e lê o objeto JSON que vem logo depois de uma chave
+function objetoDepois(h, chave) {
+  const k = h.indexOf(chave);
+  const ini = k < 0 ? -1 : h.indexOf("{", k);
+  if (ini < 0) return null;
+  let nivel = 0, texto = false;
+  for (let i = ini; i < h.length; i++) {
+    const c = h[i];
+    if (texto) { if (c === "\\") i++; else if (c === '"') texto = false; continue; }
+    if (c === '"') texto = true;
+    else if (c === "{") nivel++;
+    else if (c === "}" && --nivel === 0) { try { return JSON.parse(h.slice(ini, i + 1)); } catch { return null; } }
+  }
+  return null;
 }
 
 /* ---------------- foto ---------------- */
