@@ -12,7 +12,7 @@
 //   ML_CLIENT_ID, ML_CLIENT_SECRET        -> aplicativo do Mercado Livre
 //   CHAVE_APP                             -> chave que o app usa para mexer na fila
 
-import { lerConfig, salvarConfig, lerFila, marcar, limparFila, atualizarFila } from "./fila.js";
+import { lerConfig, salvarConfig, lerFila, marcar, limparFila, atualizarFila } from "./fila.js"; import { diagnostico } from "./diag.js";
 
 const ORIGENS = ["https://geradordeofertas.pages.dev", "https://viegas1409.github.io", "http://localhost:8765"];
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -35,7 +35,7 @@ export default {
     };
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const u = new URL(req.url);
-    try {
+    try { if (u.pathname === "/diag") return json(await diagnostico(u.searchParams.get("url") || "", UA), 200, cors);
       if (u.pathname === "/produto") return json(await produto(u.searchParams.get("url") || "", env), 200, cors);
       if (u.pathname === "/img") return await imagem(u.searchParams.get("url") || "", cors);
       if (u.pathname === "/fila" || u.pathname.startsWith("/fila/") || u.pathname === "/config") {
