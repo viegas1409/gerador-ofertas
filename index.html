@@ -61,6 +61,13 @@
   details summary { font-weight:600; cursor:pointer; }
   .chk { display:flex; gap:8px; align-items:center; margin-top:12px; font-weight:600; font-size:14px; }
   .chk input { width:auto; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 10px; }
+  .chips button { width:auto; padding:8px 14px; border-radius:999px; font-size:14px; background:#fff; color:#4b5563; border:1px solid #d1d5db; }
+  .chips button.on { background:#7c3aed; border-color:#7c3aed; color:#fff; }
+  .robo { display:flex; gap:10px; align-items:center; padding:10px 0; border-top:1px solid #eee; }
+  .robo .chk { margin:0; flex:1; } .robo select { width:auto; } .robo small { display:block; font-weight:400; color:var(--sub); }
+  .loja { font-size:12px; font-weight:700; color:#7c3aed; }
+  .gerar { font-size:13px; color:var(--sub); margin-top:10px; }
   #instalar { display:none; background:#fff; color:#7c3aed; border:0; width:auto; padding:6px 12px; font-size:14px; float:right; margin-top:-4px; }
 </style>
 </head>
@@ -72,7 +79,7 @@
 <div class="wrap" id="telaFila" hidden>
   <div class="card">
     <div class="linha">
-      <button id="buscarAgora" style="flex:2;background:#7c3aed;border-color:#7c3aed;color:#fff">🔎 Buscar ofertas agora</button>
+      <button id="buscarAgora" style="flex:2;background:#7c3aed;border-color:#7c3aed;color:#fff">🤖 Rodar os robôs agora</button>
       <button id="recarregarFila" style="flex:1">Atualizar</button>
     </div>
     <div id="statusFila" class="dica" style="margin-top:8px"></div>
@@ -81,17 +88,24 @@
 
   <div class="card">
     <details id="cfgBox">
-      <summary>⚙️ Configurar busca automática</summary>
+      <summary>⚙️ Configurar os robôs</summary>
       <label for="chave">Chave do app</label>
       <input id="chave" type="password" autocomplete="off" placeholder="cole a chave uma vez">
-      <label for="cfgPalavras">O que procurar (separe por vírgula)</label>
-      <textarea id="cfgPalavras" style="min-height:70px" placeholder="casa, cozinha, beleza"></textarea>
+      <label>Nichos</label>
+      <div class="chips" id="cfgNichos"></div>
+      <div class="linha"><input id="novoNicho" placeholder="outro nicho" style="flex:3"><button id="addNicho" style="flex:1">Incluir</button></div>
+      <label>Robôs: um para cada loja</label>
+      <div id="cfgRobos"></div>
+      <div class="linha">
+        <div><label for="cfgIni">Das (hora)</label><input id="cfgIni" inputmode="numeric"></div>
+        <div><label for="cfgFim">Até (hora)</label><input id="cfgFim" inputmode="numeric"></div>
+      </div>
       <div class="linha">
         <div><label for="cfgDesconto">Desconto mín. (%)</label><input id="cfgDesconto" inputmode="numeric"></div>
         <div><label for="cfgNota">Nota mín.</label><input id="cfgNota" inputmode="decimal"></div>
         <div><label for="cfgPor">Por busca</label><input id="cfgPor" inputmode="numeric"></div>
       </div>
-      <label class="chk"><input type="checkbox" id="cfgAtivo"> Buscar sozinho a cada 2 horas</label>
+      <label class="chk"><input type="checkbox" id="cfgAtivo"> Robôs trabalhando sozinhos</label>
       <div class="acoes"><button id="salvarCfg">Salvar configuração</button></div>
     </details>
   </div>
@@ -193,7 +207,7 @@ const num = t => {
 const brl = v => v.toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const ler = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
-function status(msg, tipo = "") { const s = $("status"); s.textContent = msg; s.className = tipo; }
+function status(msg, tipo = "") { const s = $("status"); s.textContent = msg; s.className = tipo; delete s.dataset.repetir; }
 
 function lojaDoLink(u) {
   u = u.toLowerCase();
@@ -364,12 +378,21 @@ function carregarFotoUrl(src) {
     img.src = SERVIDOR + "/img?url=" + encodeURIComponent(src);
   });
 }
+// internet do celular oscila: se a conexão cair, tenta mais 2 vezes antes de avisar
+async function buscarComRepeticao(url) {
+  for (let i = 0; ; i++) {
+    try { return await fetch(url); }
+    catch (e) { if (i >= 2) { const x = new Error("sem conexão"); x.semRede = true; throw x; } await new Promise(ok => setTimeout(ok, 1000 * (i + 1))); }
+  }
+}
+$("status").addEventListener("click", () => { if ($("status").dataset.repetir) buscarProduto($("status").dataset.repetir); });
 async function buscarProduto(link) {
   if (!SERVIDOR.startsWith("http")) { status("Link recebido! Preencha os preços e a foto.", "bom"); return; }
   const id = ++buscaAtual;
   status("Buscando foto e preços…");
+  delete $("status").dataset.repetir;
   try {
-    const r = await fetch(SERVIDOR + "/produto?url=" + encodeURIComponent(link));
+    const r = await buscarComRepeticao(SERVIDOR + "/produto?url=" + encodeURIComponent(link));
     const j = await r.json();
     if (id !== buscaAtual) return;
     if (!r.ok) throw new Error(j.erro || "falhou");
@@ -389,7 +412,9 @@ async function buscarProduto(link) {
     }
     else status("Não achei a foto. Escolha da galeria e preencha os preços.", "erro");
   } catch (e) {
-    if (id === buscaAtual) status("Não deu para buscar (" + e.message + "). Preencha à mão.", "erro");
+    if (id !== buscaAtual) return;
+    if (e.semRede) { status("Sem conexão. Toque aqui para tentar de novo.", "erro"); $("status").dataset.repetir = link; }
+    else status("Não deu para buscar (" + e.message + "). Preencha à mão.", "erro");
   }
 }
 const params = new URLSearchParams(location.search);
@@ -433,9 +458,7 @@ $("tela").addEventListener("pointerup", () => { if (arrasto) { arrasto = null; a
 
 /* ---------- enviar ---------- */
 // Envia só o texto: o WhatsApp monta a prévia com a foto do produto a partir do link.
-// Abre a janela de compartilhar do celular (WhatsApp, WhatsApp Business...) com a mensagem pronta.
-// Devolve "ok" (escolheu um app), "cancelou" ou "whatsapp" (sem janela de compartilhar: abriu o WhatsApp direto).
-// Foto do produto pronta para envio (quadrada, fundo branco), refeita quando a foto muda.
+// Foto do produto em JPG quadrado (melhor qualidade no WhatsApp), preparada antes do toque no botão.
 function prepararFotoArquivo() {
   if (foto === fotoDoArquivo) return;
   fotoDoArquivo = foto; fotoArquivo = null;
@@ -557,22 +580,24 @@ function desenharFila() {
   baixarFotosFila();
   const n = filaAtual.length;
   $("qtdFila").hidden = !n; $("qtdFila").textContent = n;
-  if (!n) { $("listaFila").innerHTML = `<div class="card vazio">Nenhuma oferta na fila agora.<br>Toque em <b>Buscar ofertas agora</b> ou espere a próxima busca automática.</div>`; return; }
+  if (!n) { $("listaFila").innerHTML = `<div class="card vazio">Nenhuma oferta na fila agora.<br>Toque em <b>Rodar os robôs agora</b> ou espere a próxima busca.</div>`; return; }
   $("listaFila").innerHTML = filaAtual.map(o => `
     <div class="card" data-id="${esc(o.id)}">
       <div class="oferta">
         <img src="${esc(o.imagem)}" alt="" loading="lazy" referrerpolicy="no-referrer">
         <div class="info">
+          <div class="loja">${NOMES[o.loja] || ""}</div>
           <div class="nome">${esc(o.nome)}</div>
           <div class="precos">${o.precoOriginal ? `<s>${brl(o.precoOriginal)}</s>` : ""}<b>${brl(o.preco)}</b>${o.desconto ? `<span class="selo">-${Math.round(o.desconto)}%</span>` : ""}</div>
-          <div class="meta">⭐ ${o.nota || "-"} · ${o.vendas ? o.vendas.toLocaleString("pt-BR") + " vendidos" : ""} · ${esc(o.palavra || "")} · ${quandoTxt(o.criada)}</div>
+          <div class="meta">${[o.nota ? "⭐ " + o.nota : "", o.vendas ? o.vendas.toLocaleString("pt-BR") + " vendidos" : "", esc(o.palavra || ""), quandoTxt(o.criada)].filter(Boolean).join(" · ")}</div>
         </div>
       </div>
       <div class="acoesOferta">
         <button class="descartar">Descartar</button>
-        <button class="editar">Editar</button>
-        <button class="enviar">Enviar ✓</button>
+        ${o.link ? `<button class="editar">Editar</button>` : ""}
+        ${o.link ? `<button class="enviar">Compartilhar ✓</button>` : `<button class="abrirML">1. Abrir</button><button class="enviar colarLink">2. Colar link</button>`}
       </div>
+      ${o.link ? "" : `<div class="gerar">Abra o produto, gere o seu link de afiliado, copie e volte aqui para colar.</div>`}
     </div>`).join("");
 }
 async function carregarFila() {
@@ -581,44 +606,86 @@ async function carregarFila() {
   statusFila("Carregando…");
   try {
     const j = await api("/fila");
-    filaAtual = j.fila || [];
+    const feitas = lerJ("feitas"), links = lerJ("linksML");
+    filaAtual = (j.fila || []).filter(o => !feitas[o.id]).map(o => ({ ...o, link: o.link || links[o.id]?.v || "" }));
     const c = j.config;
-    $("cfgPalavras").value = c.palavras.join(", "); $("cfgDesconto").value = c.descontoMin;
+    nichos = c.palavras; desenharNichos(); desenharRobos(c.robos, j.robos); $("cfgIni").value = c.horaInicio; $("cfgFim").value = c.horaFim; $("cfgDesconto").value = c.descontoMin;
     $("cfgNota").value = c.notaMin; $("cfgPor").value = c.porPalavra; $("cfgAtivo").checked = c.ativo;
-    const ub = j.ultimaBusca;
-    let t = !j.shopee ? "⚠️ Falta ligar a API da Shopee (credenciais). A fila só enche depois disso."
-          : ub ? `Última busca ${quandoTxt(ub.quando)}: ${ub.novas} nova(s).` + (ub.erros?.length ? " Erros: " + ub.erros.join("; ") : "") : "Ainda não houve busca.";
-    statusFila(t, !j.shopee || ub?.erros?.length ? "erro" : "");
+    const rs = Object.entries(j.robos), erros = rs.filter(([l, r]) => r.ligada && c.robos[l].ativo && r.erro);
+    if (!rs.some(([, r]) => r.ligada)) statusFila("⚠️ Nenhuma loja conectada ainda. Os robôs só começam depois disso.", "erro");
+    else if (erros.length) statusFila(erros.map(([l, r]) => `${NOMES[l]}: ${r.erro}`).join(" · "), "erro");
+    else statusFila(c.ativo ? "Robôs ligados. Veja cada um em Configurar." : "Robôs pausados.");
     desenharFila();
   } catch (e) { statusFila("Não deu para carregar a fila: " + e.message, "erro"); }
 }
 $("recarregarFila").onclick = carregarFila;
 $("buscarAgora").onclick = async () => {
-  $("buscarAgora").disabled = true; statusFila("Buscando ofertas na Shopee… (pode levar até 1 minuto)");
-  try { const j = await api("/fila/atualizar", {}); await carregarFila(); statusFila(j.aviso ? j.aviso : `${j.novas} oferta(s) nova(s).`, j.aviso ? "erro" : "bom"); }
+  $("buscarAgora").disabled = true; statusFila("Robôs buscando ofertas… (pode levar até 1 minuto)");
+  try { const j = await api("/fila/atualizar", {}); await carregarFila(); const er = j.erros?.length; statusFila(j.aviso || `${j.novas} oferta(s) nova(s).` + (er ? " " + j.erros.join(" · ") : ""), j.aviso || er ? "erro" : "bom"); }
   catch (e) { statusFila("Erro na busca: " + e.message, "erro"); }
   $("buscarAgora").disabled = false;
 };
 $("salvarCfg").onclick = async () => {
   guardar("chave", chave());
   try {
-    await api("/config", { palavras: $("cfgPalavras").value.split(","), descontoMin: $("cfgDesconto").value,
+    await api("/config", { palavras: nichos, robos: lerRobosTela(), horaInicio: $("cfgIni").value, horaFim: $("cfgFim").value, descontoMin: $("cfgDesconto").value,
                            notaMin: String($("cfgNota").value).replace(",", "."), porPalavra: $("cfgPor").value, ativo: $("cfgAtivo").checked });
     statusFila("Configuração salva!", "bom"); carregarFila();
   } catch (e) { statusFila("Não salvou: " + e.message, "erro"); }
 };
 $("chave").addEventListener("change", () => { guardar("chave", chave()); carregarFila(); });
 
+/* nichos e robôs */
+const NOMES = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" };
+const SUGESTOES = ["casa", "beleza", "moda", "tecnologia", "cozinha", "pet", "bebê", "esporte", "brinquedos"];
+let nichos = [];
+function desenharNichos() {
+  $("cfgNichos").innerHTML = [...new Set([...SUGESTOES, ...nichos])].map(n => `<button type="button" class="${nichos.includes(n) ? "on" : ""}" data-n="${esc(n)}">${esc(n)}</button>`).join("");
+}
+$("cfgNichos").onclick = e => { const n = e.target.dataset.n; if (!n) return; nichos = nichos.includes(n) ? nichos.filter(x => x !== n) : [...nichos, n]; desenharNichos(); };
+$("addNicho").onclick = () => { const n = $("novoNicho").value.trim().toLowerCase(); if (n && !nichos.includes(n)) nichos = [...nichos, n]; $("novoNicho").value = ""; desenharNichos(); };
+function desenharRobos(cfg, estado) {
+  $("cfgRobos").innerHTML = Object.keys(NOMES).map(l => {
+    const r = estado[l], quando = !r.ligada ? "⚠️ falta conectar a conta" : r.erro ? "⚠️ " + esc(r.erro) : r.quando ? `${quandoTxt(r.quando)}: ${r.novas} nova(s) em ${esc(r.nicho)}` : "ainda não rodou";
+    return `<div class="robo" data-l="${l}"><label class="chk"><input type="checkbox" ${cfg[l].ativo ? "checked" : ""}><span>${NOMES[l]}<small>${quando}</small></span></label>
+      <select aria-label="Intervalo ${NOMES[l]}">${[10, 15, 20, 30, 60, 120].map(m => `<option value="${m}" ${m === cfg[l].intervalo ? "selected" : ""}>${m < 60 ? m + " min" : m / 60 + " h"}</option>`).join("")}</select></div>`;
+  }).join("");
+}
+function lerRobosTela() {
+  return Object.fromEntries([...document.querySelectorAll(".robo")].map(d => [d.dataset.l, { ativo: d.querySelector("input").checked, intervalo: Number(d.querySelector("select").value) }]));
+}
+// anotações do aparelho: ofertas já resolvidas e links colados (guardadas por 2 dias)
+function lerJ(k) { try { return JSON.parse(ler(k)) || {}; } catch (e) { return {}; } }
+function anotar(k, id, v) {
+  const m = lerJ(k); for (const x in m) if (Date.now() - m[x].q > 1728e5) delete m[x];
+  m[id] = { v, q: Date.now() }; guardar(k, JSON.stringify(m));
+}
+async function colarLinkML(o) {
+  let t = "";
+  try { t = await navigator.clipboard.readText(); } catch (e) {}
+  const acha = s => ((s || "").match(/https?:\/\/\S+/) || [""])[0];
+  const ok = l => { try { const u = new URL(l); return u.hostname === "meli.la" || (/(^|\.)mercadolivre\.com(\.br)?$/.test(u.hostname) && (/^\/(social|sec)\//.test(u.pathname) || u.searchParams.has("matt_tool"))); } catch (e) { return false; } };
+  let l = acha(t);
+  if (!ok(l)) l = acha(prompt("Cole aqui o seu link de afiliado do Mercado Livre (meli.la/...)") || "");
+  if (!l) return;
+  if (!ok(l)) { statusFila("Esse não parece um link de afiliado do Mercado Livre. Ele costuma começar com meli.la", "erro"); return; }
+  if (Object.entries(lerJ("linksML")).some(([id, x]) => id !== o.id && x.v === l)) { statusFila("Esse link já foi usado em outra oferta. Gere o link deste produto.", "erro"); return; }
+  o.link = l; anotar("linksML", o.id, l); desenharFila(); statusFila("Link colado! Agora toque em Compartilhar.", "bom");
+}
+
 function ofertaPara(o) {
   return { nome: o.nome, de: o.precoOriginal, por: o.preco, cupom: "", link: o.link, loja: o.loja };
 }
 async function tirarDaFila(id, acao) {
+  anotar("feitas", id, 1);
   filaAtual = filaAtual.filter(o => o.id !== id); desenharFila();
   try { await api(`/fila/${encodeURIComponent(id)}/${acao}`, {}); } catch (e) { statusFila("Aviso: " + e.message, "erro"); }
 }
 $("listaFila").addEventListener("click", e => {
   const card = e.target.closest("[data-id]"); if (!card) return;
   const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
+  if (e.target.classList.contains("abrirML")) { window.open(o.linkProduto, "_blank", "noopener"); return; }
+  if (e.target.classList.contains("colarLink")) { colarLinkML(o); return; }
   if (e.target.classList.contains("enviar")) {
     const texto = textoOferta(ofertaPara(o), ler("cupons-" + o.loja));
     enviarMensagem(texto, artesFila.get(o.id) || fotosFila.get(o.id)).then(r => { if (r !== "cancelou") tirarDaFila(o.id, "enviada"); });
