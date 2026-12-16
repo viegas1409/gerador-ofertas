@@ -1,42 +1,65 @@
-// Fila de ofertas (versão 2).
-// De tempos em tempos (cron) busca promoções na API de afiliados da Shopee e guarda na fila.
-// A noiva abre o app, vê a fila e aprova (envia) ou descarta cada oferta.
+// Robôs de ofertas (versão 3): um para cada loja.
+// O cron acorda a cada 5 minutos. Cada robô roda quando chega a hora dele (intervalo escolhido no app),
+// pega UM nicho por vez (reveza entre eles) e coloca as ofertas na fila de aprovação.
 //
 // KV "DADOS":
-//   config        -> { palavras: [...], descontoMin, notaMin, porPalavra, ativo }
-//   fila          -> [ oferta, ... ]   (mais novas primeiro, até MAX_FILA)
-//   visto:<item>  -> "1" por 15 dias (não repete o mesmo produto)
+//   config         -> { ativo, palavras (nichos), robos: {loja: {ativo, intervalo}}, horas, filtros }
+//   fila           -> [ oferta, ... ]  (mais novas primeiro, até MAX_FILA, somem depois de 24 h)
+//   robos          -> { loja: { quando, novas, nicho, erro, volta } }
+//   vistos:<loja>  -> { id: quando }   (não repete o mesmo produto por 15 dias)
+
+import { BUSCAS, LOJAS, temCredencial } from "./robos.js";
 
 const MAX_FILA = 80;
+const VALIDADE = 24 * 3600e3;        // preço velho não serve: a oferta some da fila depois de 24 h
+const REPETE = 15 * 24 * 3600e3;
+export const INTERVALOS = [10, 15, 20, 30, 60, 120];
+
 const CONFIG_PADRAO = {
   ativo: true,
-  palavras: ["casa", "cozinha", "beleza", "moda feminina", "eletrônicos"],
-  descontoMin: 30,  // % mínimo de desconto
-  notaMin: 4.5,     // avaliação mínima
-  porPalavra: 3,    // quantas ofertas novas por palavra a cada busca
+  palavras: ["casa", "beleza", "moda", "tecnologia"],
+  robos: Object.fromEntries(LOJAS.map(l => [l, { ativo: true, intervalo: 15 }])),
+  horaInicio: 8, horaFim: 22,  // horário de Brasília
+  descontoMin: 30,             // % mínimo de desconto
+  notaMin: 4.5,                // avaliação mínima (Shopee e Amazon)
+  porPalavra: 3,               // ofertas novas por busca
 };
 
 export async function lerConfig(env) {
-  const c = await env.DADOS.get("config", "json");
-  return { ...CONFIG_PADRAO, ...(c || {}) };
+  const c = (await env.DADOS.get("config", "json")) || {};
+  const robos = {};
+  for (const l of LOJAS) robos[l] = { ...CONFIG_PADRAO.robos[l], ...(c.robos?.[l] || {}) };
+  return { ...CONFIG_PADRAO, ...c, robos };
 }
 
 export async function salvarConfig(env, nova) {
   const c = await lerConfig(env);
+  const robos = {};
+  for (const l of LOJAS) {
+    const n = nova.robos?.[l] || {};
+    robos[l] = { ativo: n.ativo !== undefined ? !!n.ativo : c.robos[l].ativo,
+                 intervalo: INTERVALOS.includes(Number(n.intervalo)) ? Number(n.intervalo) : c.robos[l].intervalo };
+  }
+  const nichos = Array.isArray(nova.palavras)
+    ? [...new Set(nova.palavras.map(p => String(p).trim().toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 15) : c.palavras;
   const limpo = {
     ativo: nova.ativo !== undefined ? !!nova.ativo : c.ativo,
-    palavras: Array.isArray(nova.palavras) ? nova.palavras.map(p => String(p).trim()).filter(Boolean).slice(0, 15) : c.palavras,
+    palavras: nichos, robos,
+    horaInicio: clamp(nova.horaInicio ?? c.horaInicio, 0, 23),
+    horaFim: clamp(nova.horaFim ?? c.horaFim, 1, 24),
     descontoMin: clamp(nova.descontoMin ?? c.descontoMin, 0, 95),
     notaMin: clamp(nova.notaMin ?? c.notaMin, 0, 5),
     porPalavra: clamp(nova.porPalavra ?? c.porPalavra, 1, 10),
   };
+  if (limpo.horaFim <= limpo.horaInicio) throw new Error("O horário final precisa ser maior que o inicial");
   await env.DADOS.put("config", JSON.stringify(limpo));
   return limpo;
 }
 const clamp = (v, a, b) => Math.min(b, Math.max(a, Number(v) || 0));
 
 export async function lerFila(env) {
-  return (await env.DADOS.get("fila", "json")) || [];
+  const fila = (await env.DADOS.get("fila", "json")) || [];
+  return fila.filter(o => Date.now() - o.criada < VALIDADE);
 }
 
 export async function marcar(env, id, acao) {
@@ -50,55 +73,57 @@ export async function limparFila(env) {
   await env.DADOS.put("fila", "[]");
 }
 
-// Busca novas ofertas e coloca no topo da fila.
-export async function atualizarFila(env, shopeeGQL) {
-  if (!env.SHOPEE_APP_ID || !env.SHOPEE_SECRET) return { novas: 0, aviso: "Shopee sem credenciais" };
+export async function lerRobos(env) {
+  const estado = (await env.DADOS.get("robos", "json")) || {};
+  return Object.fromEntries(LOJAS.map(l => [l, { ...(estado[l] || {}), ligada: temCredencial(env, l) }]));
+}
+
+// Roda os robôs. No cron, só os que chegaram na hora; com agora=true (botão do app), todos os ligados.
+export async function atualizarFila(env, { agora = false, quando = Date.now() } = {}) {
   const cfg = await lerConfig(env);
-  if (!cfg.ativo) return { novas: 0, aviso: "Busca automática pausada" };
-
-  const fila = await lerFila(env);
-  const naFila = new Set(fila.map(o => o.id));
-  const novas = [];
-  const erros = [];
-
-  for (const palavra of cfg.palavras) {
-    let nodes = [];
-    try {
-      // sortType 2 = mais vendidos
-      const q = `{ productOfferV2(keyword: ${JSON.stringify(palavra)}, sortType: 2, page: 1, limit: 40) {
-        nodes { itemId shopId productName imageUrl priceMin priceMax priceDiscountRate ratingStar sales offerLink productLink shopName commissionRate }
-      } }`;
-      const d = await shopeeGQL(env, q);
-      nodes = d?.productOfferV2?.nodes || [];
-    } catch (e) {
-      erros.push(`${palavra}: ${e.message}`);
-      continue;
-    }
-    let pegas = 0;
-    for (const n of nodes) {
-      if (pegas >= cfg.porPalavra) break;
-      const id = "shopee-" + n.itemId;
-      const desconto = Number(n.priceDiscountRate) || 0;
-      const nota = Number(n.ratingStar) || 0;
-      if (desconto < cfg.descontoMin || nota < cfg.notaMin) continue;
-      if (naFila.has(id) || await env.DADOS.get("visto:" + id)) continue;
-      const por = Number(n.priceMin) || null;
-      if (!por || !n.offerLink) continue;
-      const de = desconto > 0 && desconto < 100 ? Math.round(por / (1 - desconto / 100) * 100) / 100 : null;
-      novas.push({
-        id, loja: "shopee", palavra,
-        nome: n.productName, imagem: n.imageUrl, preco: por, precoOriginal: de, desconto,
-        nota, vendas: Number(n.sales) || 0, comissao: Number(n.commissionRate) || 0,
-        link: n.offerLink, loja_nome: n.shopName || "", criada: Date.now(),
-      });
-      naFila.add(id);
-      await env.DADOS.put("visto:" + id, "1", { expirationTtl: 15 * 24 * 3600 });
-      pegas++;
-    }
+  if (!agora) {
+    if (!cfg.ativo) return { novas: 0, aviso: "Robôs pausados" };
+    const hora = new Date(quando - 3 * 3600e3).getUTCHours();
+    if (hora < cfg.horaInicio || hora >= cfg.horaFim) return { novas: 0, aviso: "Fora do horário" };
   }
+  if (!cfg.palavras.length) return { novas: 0, aviso: "Escolha pelo menos um nicho" };
 
-  const final = [...novas, ...fila].slice(0, MAX_FILA);
-  await env.DADOS.put("fila", JSON.stringify(final));
-  await env.DADOS.put("ultimaBusca", JSON.stringify({ quando: Date.now(), novas: novas.length, erros }));
-  return { novas: novas.length, erros };
+  const estado = (await env.DADOS.get("robos", "json")) || {};
+  const vez = LOJAS.filter(l => cfg.robos[l].ativo && temCredencial(env, l) &&
+    (agora || !estado[l]?.quando || quando - estado[l].quando >= (cfg.robos[l].intervalo - 1) * 60e3));
+  if (!vez.length) return { novas: 0, aviso: agora ? "Nenhum robô ligado tem a conta conectada" : "Nenhum robô na hora" };
+
+  const rodadas = await Promise.all(vez.map(l => rodar(env, l, cfg, estado[l] || {}, quando)));
+  const novas = rodadas.flatMap(r => r.novas);
+  if (novas.length) {
+    // lê a fila de novo só agora, para não desfazer o que foi aprovado durante a busca
+    const fila = await lerFila(env), ids = new Set(novas.map(o => o.id));
+    await env.DADOS.put("fila", JSON.stringify([...novas, ...fila.filter(o => !ids.has(o.id))].slice(0, MAX_FILA)));
+  }
+  for (const r of rodadas) estado[r.loja] = r.estado;
+  await env.DADOS.put("robos", JSON.stringify(estado));
+  return { novas: novas.length, erros: rodadas.filter(r => r.estado.erro).map(r => `${r.loja}: ${r.estado.erro}`) };
+}
+
+async function rodar(env, loja, cfg, antes, quando) {
+  const volta = antes.volta || 0, n = cfg.palavras.length;
+  const nicho = cfg.palavras[volta % n];
+  const pagina = 1 + Math.floor(volta / n) % 5;  // depois de passar por todos os nichos, vai para a página seguinte
+  const estado = { quando, nicho, novas: 0, erro: "", volta: volta + 1 };
+  const novas = [];
+  try {
+    const vistos = (await env.DADOS.get("vistos:" + loja, "json")) || {};
+    for (const id in vistos) if (quando - vistos[id] > REPETE) delete vistos[id];
+    const achadas = await BUSCAS[loja](env, { nicho, pagina, cfg, jaVisto: id => !!vistos[id] });
+    for (const o of achadas) {
+      if (novas.length >= cfg.porPalavra) break;
+      if (vistos[o.id] || !o.nome || !o.preco || o.desconto < cfg.descontoMin) continue;
+      if (o.nota && o.nota < cfg.notaMin) continue;
+      novas.push({ ...o, loja, palavra: nicho, criada: quando });
+      vistos[o.id] = quando;
+    }
+    if (novas.length) await env.DADOS.put("vistos:" + loja, JSON.stringify(vistos));
+    estado.novas = novas.length;
+  } catch (e) { estado.erro = String(e.message || e).slice(0, 200); }
+  return { loja, novas, estado };
 }
