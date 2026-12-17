@@ -602,9 +602,19 @@ function desenharFila() {
       ${o.link ? "" : `<div class="gerar">Abra o produto, gere o seu link de afiliado, copie e volte aqui para colar.</div>`}
     </div>`).join("");
 }
+// sem a chave (ou com a chave errada), mostra os nichos e os robôs com os valores padrão
+function telaSemChave(aviso) {
+  $("cfgBox").open = true;
+  if (!$("cfgNichos").children.length) nichos = SUGESTOES.slice(0, 4);
+  desenharNichos();
+  const cada = v => Object.fromEntries(Object.keys(NOMES).map(l => [l, v]));
+  desenharRobos(cada({ ativo: true, intervalo: 15 }), cada({ ligada: true, erro: aviso }));
+  for (const [id, v] of [["cfgIni", 8], ["cfgFim", 22], ["cfgDesconto", 30], ["cfgNota", 4.5], ["cfgPor", 3]]) if (!$(id).value) $(id).value = v;
+  $("cfgAtivo").checked = true;
+}
 async function carregarFila() {
   if (!SERVIDOR.startsWith("http")) return;
-  if (!chave()) { $("cfgBox").open = true; statusFila("Cole a chave do app em Configurar (só uma vez).", "erro"); desenharFila(); return; }
+  if (!chave()) { telaSemChave("cole a chave do app"); statusFila("Para ligar os robôs, cole a Chave do app logo abaixo (só uma vez).", "erro"); desenharFila(); return; }
   statusFila("Carregando…");
   try {
     const j = await api("/fila");
@@ -618,7 +628,7 @@ async function carregarFila() {
     else if (erros.length) statusFila(erros.map(([l, r]) => `${NOMES[l]}: ${r.erro}`).join(" · "), "erro");
     else statusFila(c.ativo ? "Robôs ligados. Veja cada um em Configurar." : "Robôs pausados.");
     desenharFila();
-  } catch (e) { statusFila("Não deu para carregar a fila: " + e.message, "erro"); }
+  } catch (e) { if (/Chave do app/.test(e.message)) telaSemChave("chave incorreta"); statusFila("Não deu para carregar a fila: " + e.message, "erro"); }
 }
 $("recarregarFila").onclick = carregarFila;
 $("buscarAgora").onclick = async () => {
