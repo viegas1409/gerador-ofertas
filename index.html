@@ -657,7 +657,7 @@ function baixarFotosFila() {
       .then(b => {
         if (!b) return;
         fotosFila.set(o.id, new File([b], "produto.jpg", { type: b.type || "image/jpeg" }));
-        if (!o.preco) return;
+        if (o.semPreco) { prepararArte(o); return; }
         const img = new Image();
         img.onload = async () => { const f = await arteDaOferta(o, img); if (f) artesFila.set(o.id, f); };
         img.src = URL.createObjectURL(b);
@@ -682,8 +682,10 @@ function desenharFila() {
       <img class="fotoGrande" src="${esc(o.imagem)}" alt="" referrerpolicy="no-referrer">
       <div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
       <h2>${esc(o.nome)}</h2>
-      <div class="precos"><b>${o.preco ? brl(o.preco) : "Falta o preço"}</b>${o.precoOriginal ? `<s>${brl(o.precoOriginal)}</s>` : ""}${o.desconto ? `<span class="selo">${Math.round(o.desconto)}% off</span>` : ""}</div>
-      ${o.link ? `<button class="enviar zap">Enviar no WhatsApp</button>
+      <div class="precos"><b id="precoCard">${o.preco ? brl(o.preco) : "Falta o preço"}</b>${o.precoOriginal && !o.semPreco ? `<s>${brl(o.precoOriginal)}</s>` : ""}${o.desconto || o.semPreco ? `<span class="selo" id="seloCard" ${o.desconto ? "" : "hidden"}>${Math.round(o.desconto)}% off</span>` : ""}</div>
+      ${o.link && o.semPreco ? `<div class="linha" style="margin-bottom:14px"><div><label for="porFila">Preço (R$)</label><input id="porFila" inputmode="decimal" placeholder="Ex.: 89,90" value="${campoPreco(o.preco)}"></div>
+        <div><label for="deFila">Antes (opcional)</label><input id="deFila" inputmode="decimal" placeholder="Ex.: 129,90" value="${campoPreco(o.precoOriginal)}"></div></div>` : ""}
+      ${o.link ? `<button class="enviar zap">${o.semPreco ? "Compartilhar" : "Enviar no WhatsApp"}</button>
       <div class="acoes"><button class="editar">Editar</button><button class="descartar">Descartar</button></div>`
       : `<p class="dica">${o.preco ? "" : "Veja se o preço está bom. "}Abra o produto, gere o seu link de afiliado, copie e volte aqui para colar.</p>
       <div class="acoes"><button class="abrirML">1. Abrir</button><button class="colarLink principal">2. Colar link</button></div>
@@ -725,8 +727,8 @@ async function carregarFila() {
   statusFila("Carregando…");
   try {
     const j = await api("/fila?v=2");
-    const feitas = lerJ("feitas"), links = lerJ("linksML");
-    filaAtual = (j.fila || []).filter(o => !feitas[o.id]).map(o => ({ ...o, link: o.link || links[o.id]?.v || "" }));
+    const feitas = lerJ("feitas"), links = lerJ("linksML"), precos = lerJ("precosML");
+    filaAtual = (j.fila || []).filter(o => !feitas[o.id]).map(o => ({ ...o, link: o.link || links[o.id]?.v || "", ...(o.semPreco ? precos[o.id]?.v : null) }));
     const c = j.config;
     $("avisoChave").hidden = true; cfgLida = true;
     if (!cfgMexida) {
@@ -790,27 +792,51 @@ async function colarLinkML(o) {
   try { t = await navigator.clipboard.readText(); } catch (e) {}
   const acha = s => ((s || "").match(/https?:\/\/\S+/) || [""])[0];
   const ok = l => { try { const u = new URL(l); return u.hostname === "meli.la" || (/(^|\.)mercadolivre\.com(\.br)?$/.test(u.hostname) && (/^\/(social|sec)\//.test(u.pathname) || u.searchParams.has("matt_tool"))); } catch (e) { return false; } };
-  let l = acha(t);
-  if (!ok(l)) l = acha(prompt("Cole aqui o seu link de afiliado do Mercado Livre (meli.la/...)") || "");
+  let l = acha(t), textoLink = t;
+  if (!ok(l)) l = acha(textoLink = prompt("Cole aqui o seu link de afiliado do Mercado Livre (meli.la/...)") || "");
   if (!l) return;
   if (!ok(l)) { statusFila("Esse não parece um link de afiliado do Mercado Livre. Ele costuma começar com meli.la", "erro"); return; }
   if (Object.entries(lerJ("linksML")).some(([id, x]) => id !== o.id && x.v === l)) { statusFila("Esse link já foi usado em outra oferta. Gere o link deste produto.", "erro"); return; }
-  if (!o.preco) { completarPreco(o, l); return; }
+  if (o.semPreco) { completarPreco(o, l, textoLink); return; }
   o.link = l; anotar("linksML", o.id, l); desenharFila(); statusFila("Link colado! Agora toque em Enviar no WhatsApp.", "bom");
 }
 
-// oferta sem preço: leva para a tela Criar com link, nome e foto, e tenta achar o preço pelo link
-async function completarPreco(o, link) {
-  mostrarAba("criar"); $("limpar").onclick(); ultimoLink = link;
-  $("link").value = link; $("nome").value = o.nome; $("loja").value = o.loja; carregarCupons(); atualizar();
-  await buscarProduto(link);
-  if (!$("nome").value) $("nome").value = o.nome;
-  if (!foto && o.imagem) await carregarFotoUrl(o.imagem);
-  atualizar();
-  if ($("por").value) status("Preço encontrado! Confira antes de enviar.", "bom");
-  else { status("Agora digite o preço que aparece no Mercado Livre.", "bom"); $("por").focus(); }
-  tirarDaFila(o.id, "enviada");
+// oferta sem preço: o link e o preço são completados ali mesmo, no cartão da fila
+const campoPreco = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+function salvarPreco(o, por, de) {
+  o.preco = por || null; o.precoOriginal = de && por && de > por ? de : null;
+  o.desconto = o.precoOriginal ? Math.round((1 - por / de) * 100) : 0;
+  anotar("precosML", o.id, { preco: o.preco, precoOriginal: o.precoOriginal, desconto: o.desconto });
+  artesFila.delete(o.id);
+  clearTimeout(o.tArte); o.tArte = setTimeout(() => prepararArte(o), 300);
 }
+async function prepararArte(o) {
+  const b = fotosFila.get(o.id), preco = o.preco, de = o.precoOriginal; if (!b || !preco) return;
+  const img = new Image(); img.src = URL.createObjectURL(b);
+  try { await img.decode(); } catch (e) { return; }
+  const f = await arteDaOferta(o, img);
+  if (f && o.preco === preco && o.precoOriginal === de) artesFila.set(o.id, f);  // ignora a arte de um preço que já mudou
+}
+async function completarPreco(o, link, texto) {
+  o.link = link; anotar("linksML", o.id, link); destaque = o.id;
+  const lido = num(lerTextoLoja(texto).preco); if (lido) salvarPreco(o, lido, null);
+  desenharFila(); if (lido) { statusFila("Link colado! Confira o preço e toque em Compartilhar.", "bom"); return; }
+  statusFila("Link colado! Procurando o preço…");
+  try {
+    const r = await buscarComRepeticao(SERVIDOR + "/produto?url=" + encodeURIComponent(link)), j = await r.json();
+    if (r.ok && j.preco && !o.preco) salvarPreco(o, j.preco, j.precoOriginal);
+  } catch (e) {}
+  const digitando = document.activeElement?.id === "porFila" || document.activeElement?.id === "deFila";
+  if (!digitando) desenharFila();
+  statusFila(o.preco ? "Confira o preço e toque em Compartilhar." : "Não achei o preço. Digite o que aparece no Mercado Livre.", "bom");
+}
+$("listaFila").addEventListener("input", e => {
+  if (e.target.id !== "porFila" && e.target.id !== "deFila") return;
+  const o = filaAtual.find(x => x.id === e.target.closest("[data-id]").dataset.id); if (!o) return;
+  salvarPreco(o, num($("porFila").value), num($("deFila").value));
+  $("precoCard").textContent = o.preco ? brl(o.preco) : "Falta o preço";
+  $("seloCard").hidden = !o.desconto; $("seloCard").textContent = o.desconto + "% off";
+});
 
 function ofertaPara(o) {
   return { nome: o.nome, de: o.precoOriginal, por: o.preco, cupom: "", link: o.link, loja: o.loja };
@@ -828,6 +854,7 @@ $("listaFila").addEventListener("click", e => {
   if (card.classList.contains("linhaOferta")) { destaque = o.id; desenharFila(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   if (e.target.classList.contains("abrirML")) { window.open(o.linkProduto, "_blank", "noopener"); return; }
   if (e.target.classList.contains("colarLink")) { colarLinkML(o); return; }
+  if (e.target.classList.contains("enviar") && !o.preco) { statusFila("Digite o preço antes de compartilhar.", "erro"); $("porFila")?.focus(); return; }
   if (e.target.classList.contains("enviar")) {
     const texto = textoOferta(ofertaPara(o), ler("cupons-" + o.loja));
     enviarMensagem(texto, artesFila.get(o.id) || fotosFila.get(o.id)).then(r => { if (r !== "cancelou") tirarDaFila(o.id, "enviada"); });
