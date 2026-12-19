@@ -91,20 +91,22 @@ async function buscaML(env, { nicho, pagina, cfg, jaVisto }) {
     const st = [...new Set(get.erros.map(e => e.status))].join(", ");
     throw new Error(`não achei produtos para "${nicho}"` + (st ? ` (a loja recusou a consulta: erro ${st})` : ""));
   }
-  const ofertas = (await Promise.all(ids.map(async id => {
-    const [p, a] = await Promise.all([get(`/products/${id}`), get(`/products/${id}/items`)]);
+  const negou = id => get.erros.some(e => e.caminho === `/products/${id}/items` && [401, 403].includes(e.status));
+  // se a loja recusar o preço do primeiro, não insiste nos outros: eles entram na fila sem preço
+  const primeiro = await get(`/products/${ids[0]}/items`), fechado = negou(ids[0]);
+  const ofertas = (await Promise.all(ids.map(async (id, i) => {
+    const [p, a] = await Promise.all([get(`/products/${id}`), i === 0 ? primeiro : fechado ? null : get(`/products/${id}/items`)]);
     const m = (a?.results || []).filter(x => x.price).sort((x, y) => x.price - y.price)[0];
-    if (!p || !m) return null;
+    if (!p) return null;
+    if (!m) return !fechado && !negou(id) ? null :
+      { id: "ml-" + id, nome: p.name, imagem: (p.pictures?.[0]?.url || "").replace(/^http:/, "https:"), preco: null, precoOriginal: null, semPreco: true,
+        desconto: 0, nota: 0, vendas: 0, link: "", linkProduto: `https://www.mercadolivre.com.br/p/${id}` };
     const de = m.original_price > m.price ? m.original_price : null;
     return { id: "ml-" + id, nome: p.name, imagem: (p.pictures?.[0]?.url || "").replace(/^http:/, "https:"), preco: m.price, precoOriginal: de,
              desconto: de ? Math.round((1 - m.price / de) * 100) : 0, nota: 0, vendas: 0, link: "",
              linkProduto: `https://www.mercadolivre.com.br/p/${id}` };
   }))).filter(Boolean);
-  if (!ofertas.length) {
-    const negados = get.erros.filter(e => /^\/products\/\w+\/items$/.test(e.caminho) && [401, 403, 429].includes(e.status));
-    if (negados.length) throw new Error(`a loja não liberou o preço de ${negados.length} de ${ids.length} produtos (erro ${negados[0].status})`);
-    throw new Error(`${ids.length} produtos vistos em "${nicho}", nenhum com preço à venda`);
-  }
+  if (!ofertas.length) throw new Error(`${ids.length} produtos vistos em "${nicho}", nenhum com preço à venda`);
   return ofertas;
 }
 

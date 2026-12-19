@@ -53,7 +53,9 @@ export default {
 
 async function rotasFila(req, u, env) {
   if (u.pathname === "/fila" && req.method === "GET") {
-    return { fila: await lerFila(env), config: await lerConfig(env),
+    // versões antigas do app não sabem mostrar oferta sem preço
+    const fila = await lerFila(env), novo = u.searchParams.get("v") === "2";
+    return { fila: novo ? fila : fila.filter(o => o.preco), config: await lerConfig(env),
              robos: await lerRobos(env) };
   }
   if (req.method !== "POST") throw new Error("Método não permitido");

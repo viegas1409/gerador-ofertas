@@ -118,9 +118,9 @@ async function rodar(env, loja, cfg, antes, quando) {
     let repetidas = 0, semDesconto = 0, notaBaixa = 0;
     for (const o of achadas) {
       if (novas.length >= cfg.porPalavra) break;
-      if (!o.nome || !o.preco) continue;
+      if (!o.nome || (!o.preco && !o.semPreco)) continue;
       if (vistos[o.id]) { repetidas++; continue; }
-      if (o.desconto < cfg.descontoMin) { semDesconto++; continue; }
+      if (!o.semPreco && o.desconto < cfg.descontoMin) { semDesconto++; continue; }
       if (o.nota && o.nota < cfg.notaMin) { notaBaixa++; continue; }
       novas.push({ ...o, loja, palavra: nicho, criada: quando });
       vistos[o.id] = quando;
