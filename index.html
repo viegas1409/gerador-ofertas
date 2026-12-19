@@ -689,6 +689,7 @@ function desenharFila() {
       <div class="acoes"><button class="editar">Editar</button><button class="descartar">Descartar</button></div>`
       : `<p class="dica">${o.preco ? "" : "Veja se o preço está bom. "}Abra o produto, gere o seu link de afiliado, copie e volte aqui para colar.</p>
       <div class="acoes"><button class="abrirML">1. Abrir</button><button class="colarLink principal">2. Colar link</button></div>
+      <div style="margin:12px 0"><label for="linkFila">Link de afiliado</label><input id="linkFila" type="url" inputmode="url" autocomplete="off" placeholder="Toque e segure para colar"></div>
       <div class="acoes"><button class="descartar">Descartar</button></div>`}
     </article>
     ${resto.length ? `<h2 class="titulo">Depois desta</h2>` : ""}${resto.map(x => `
@@ -787,26 +788,53 @@ function anotar(k, id, v) {
   const m = lerJ(k); for (const x in m) if (Date.now() - m[x].q > 1728e5) delete m[x];
   m[id] = { v, q: Date.now() }; guardar(k, JSON.stringify(m));
 }
+const linkAfiliadoML = l => { try { const u = new URL(l); return u.hostname === "meli.la" || (/(^|\.)mercadolivre\.com(\.br)?$/.test(u.hostname) && (/^\/(social|sec)\//.test(u.pathname) || u.searchParams.has("matt_tool"))); } catch (e) { return false; } };
+const linkDoTexto = t => ((t || "").match(/https?:\/\/\S+/) || [""])[0].replace(/[)\].,;!]+$/, "");
+const linkJaUsado = (o, l) => Object.entries(lerJ("linksML")).some(([id, x]) => id !== o.id && x.v === l);
 async function colarLinkML(o) {
   let t = "";
-  try { t = await navigator.clipboard.readText(); } catch (e) {}
-  const acha = s => ((s || "").match(/https?:\/\/\S+/) || [""])[0];
-  const ok = l => { try { const u = new URL(l); return u.hostname === "meli.la" || (/(^|\.)mercadolivre\.com(\.br)?$/.test(u.hostname) && (/^\/(social|sec)\//.test(u.pathname) || u.searchParams.has("matt_tool"))); } catch (e) { return false; } };
-  let l = acha(t), textoLink = t;
-  if (!ok(l)) l = acha(textoLink = prompt("Cole aqui o seu link de afiliado do Mercado Livre (meli.la/...)") || "");
-  if (!l) return;
-  if (!ok(l)) { statusFila("Esse não parece um link de afiliado do Mercado Livre. Ele costuma começar com meli.la", "erro"); return; }
-  if (Object.entries(lerJ("linksML")).some(([id, x]) => id !== o.id && x.v === l)) { statusFila("Esse link já foi usado em outra oferta. Gere o link deste produto.", "erro"); return; }
-  if (o.semPreco) { completarPreco(o, l, textoLink); return; }
+  try { t = await navigator.clipboard.readText(); }
+  catch (e) { statusFila("O celular não deixou ler o link copiado. Toque e segure no campo abaixo e escolha Colar.", "erro"); $("linkFila")?.focus(); return; }
+  usarLinkML(o, t);
+}
+function usarLinkML(o, texto) {
+  const l = linkDoTexto(texto);
+  if (!l) { statusFila("Nenhum link copiado. Toque em Abrir, gere o link de afiliado e copie.", "erro"); return; }
+  if (!linkAfiliadoML(l)) { statusFila("Esse é um link comum, sem a sua comissão. Copie o link gerado em Afiliados (começa com meli.la).", "erro"); return; }
+  if (linkJaUsado(o, l)) { statusFila("Esse link já foi usado em outra oferta. Gere o link deste produto.", "erro"); return; }
+  abertaML = null;
+  if (o.semPreco) { completarPreco(o, l, texto); return; }
   o.link = l; anotar("linksML", o.id, l); desenharFila(); statusFila("Link colado! Agora toque em Enviar no WhatsApp.", "bom");
 }
+// voltou do Mercado Livre com o link copiado: preenche sozinho, se o celular já tiver permitido ler o que foi copiado
+let abertaML = null;
+async function voltouDoML() {
+  if (!abertaML || document.visibilityState !== "visible") return;
+  const o = filaAtual.find(x => x.id === abertaML); if (!o || o.link) return;
+  try {
+    if ((await navigator.permissions.query({ name: "clipboard-read" })).state !== "granted") return;
+    const t = await navigator.clipboard.readText(), l = linkDoTexto(t);
+    if (abertaML === o.id && linkAfiliadoML(l) && !linkJaUsado(o, l)) usarLinkML(o, t);
+  } catch (e) {}
+}
+window.addEventListener("focus", () => setTimeout(voltouDoML, 300));
+document.addEventListener("visibilitychange", () => setTimeout(voltouDoML, 300));
+$("listaFila").addEventListener("paste", e => {
+  if (e.target.id !== "linkFila") return;
+  const o = filaAtual.find(x => x.id === e.target.closest("[data-id]").dataset.id);
+  if (o) { e.preventDefault(); usarLinkML(o, e.clipboardData?.getData("text")); }
+});
+$("listaFila").addEventListener("change", e => {
+  if (e.target.id !== "linkFila" || !e.target.value.trim()) return;
+  const o = filaAtual.find(x => x.id === e.target.closest("[data-id]").dataset.id); if (o) usarLinkML(o, e.target.value);
+});
 
 // oferta sem preço: o link e o preço são completados ali mesmo, no cartão da fila
 const campoPreco = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
 function salvarPreco(o, por, de) {
   o.preco = por || null; o.precoOriginal = de && por && de > por ? de : null;
   o.desconto = o.precoOriginal ? Math.round((1 - por / de) * 100) : 0;
-  anotar("precosML", o.id, { preco: o.preco, precoOriginal: o.precoOriginal, desconto: o.desconto });
+  anotar("precosML", o.id, { preco: o.preco, precoOriginal: o.precoOriginal, desconto: o.desconto, nome: o.nome, imagem: o.imagem });
   artesFila.delete(o.id);
   clearTimeout(o.tArte); o.tArte = setTimeout(() => prepararArte(o), 300);
 }
@@ -820,11 +848,16 @@ async function prepararArte(o) {
 async function completarPreco(o, link, texto) {
   o.link = link; anotar("linksML", o.id, link); destaque = o.id;
   const lido = num(lerTextoLoja(texto).preco); if (lido) salvarPreco(o, lido, null);
-  desenharFila(); if (lido) { statusFila("Link colado! Confira o preço e toque em Compartilhar.", "bom"); return; }
-  statusFila("Link colado! Procurando o preço…");
+  desenharFila(); statusFila("Link colado! Buscando nome, foto e preço…");
   try {
     const r = await buscarComRepeticao(SERVIDOR + "/produto?url=" + encodeURIComponent(link)), j = await r.json();
-    if (r.ok && j.preco && !o.preco) salvarPreco(o, j.preco, j.precoOriginal);
+    if (r.ok) {
+      // vale o produto do link: é ele que o cliente vai abrir
+      if (j.nome) o.nome = j.nome.slice(0, 140);
+      if (j.imagem && j.imagem !== o.imagem) { o.imagem = j.imagem; fotosFila.delete(o.id); artesFila.delete(o.id); }
+      const digitou = o.preco && o.preco !== lido;
+      salvarPreco(o, digitou ? o.preco : j.preco || o.preco, digitou ? o.precoOriginal : j.precoOriginal);
+    }
   } catch (e) {}
   const digitando = document.activeElement?.id === "porFila" || document.activeElement?.id === "deFila";
   if (!digitando) desenharFila();
@@ -852,7 +885,7 @@ $("listaFila").addEventListener("click", e => {
   const card = e.target.closest("[data-id]"); if (!card) return;
   const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
   if (card.classList.contains("linhaOferta")) { destaque = o.id; desenharFila(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-  if (e.target.classList.contains("abrirML")) { window.open(o.linkProduto, "_blank", "noopener"); return; }
+  if (e.target.classList.contains("abrirML")) { abertaML = o.id; window.open(o.linkProduto, "_blank", "noopener"); return; }
   if (e.target.classList.contains("colarLink")) { colarLinkML(o); return; }
   if (e.target.classList.contains("enviar") && !o.preco) { statusFila("Digite o preço antes de compartilhar.", "erro"); $("porFila")?.focus(); return; }
   if (e.target.classList.contains("enviar")) {
