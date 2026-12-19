@@ -1,6 +1,6 @@
 // Guarda o app no celular para abrir rapido e funcionar sem internet.
-const CACHE = "ofertas-v13";
-const ARQS = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "ofertas-v14";
+const ARQS = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "fredoka.woff2", "nunito.woff2"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQS))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
