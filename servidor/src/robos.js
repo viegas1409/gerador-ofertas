@@ -67,25 +67,45 @@ async function buscaAmazon(env, { nicho, pagina, cfg }) {
 const CATEGORIAS = { casa: "MLB1574", beleza: "MLB1246", moda: "MLB1430", tecnologia: "MLB1000", celular: "MLB1051", "informática": "MLB1648",
                      eletrodomésticos: "MLB5726", "bebê": "MLB1384", pet: "MLB1071", esporte: "MLB1276", brinquedos: "MLB1132" };
 
-async function buscaML(env, { nicho, cfg, jaVisto }) {
+async function buscaML(env, { nicho, pagina, cfg, jaVisto }) {
   const get = await mlApi(env);
   let cat = CATEGORIAS[nicho];
   if (!cat) cat = (await get("/sites/MLB/domain_discovery/search?limit=1&q=" + encodeURIComponent(nicho)))?.[0]?.category_id;
-  if (!cat) throw new Error(`não achei categoria para "${nicho}"`);
-  const top = await get(`/highlights/MLB/category/${cat}`);
-  if (!top) throw new Error(`sem lista de mais vendidos para "${nicho}"`);
+  const top = cat ? await get(`/highlights/MLB/category/${cat}`) : null;
   // 2 consultas por produto: no máximo 12 por rodada, para não passar do limite da Cloudflare
-  const ids = (top.content || []).filter(c => c.type === "PRODUCT" && !jaVisto("ml-" + c.id)).slice(0, 12);
-  const ofertas = await Promise.all(ids.map(async c => {
-    const [p, a] = await Promise.all([get(`/products/${c.id}`), get(`/products/${c.id}/items`)]);
+  const ids = [], repetidos = new Set();
+  const juntar = lista => {
+    for (const id of lista) {
+      if (jaVisto("ml-" + id)) repetidos.add(id);
+      else if (ids.length < 12 && !ids.includes(id)) ids.push(id);
+    }
+  };
+  juntar((top?.content || []).filter(c => c.type === "PRODUCT").map(c => c.id));
+  // a lista de mais vendidos costuma ter poucos produtos de catálogo: completa com a busca no catálogo
+  if (ids.length < 12) {
+    const b = await get(`/products/search?status=active&site_id=MLB&limit=20&offset=${(pagina - 1) * 20}&q=${encodeURIComponent(nicho)}`);
+    juntar((b?.results || []).map(x => x.id));
+  }
+  if (!ids.length) {
+    if (repetidos.size) return [];
+    const st = [...new Set(get.erros.map(e => e.status))].join(", ");
+    throw new Error(`não achei produtos para "${nicho}"` + (st ? ` (a loja recusou a consulta: erro ${st})` : ""));
+  }
+  const ofertas = (await Promise.all(ids.map(async id => {
+    const [p, a] = await Promise.all([get(`/products/${id}`), get(`/products/${id}/items`)]);
     const m = (a?.results || []).filter(x => x.price).sort((x, y) => x.price - y.price)[0];
     if (!p || !m) return null;
     const de = m.original_price > m.price ? m.original_price : null;
-    return { id: "ml-" + c.id, nome: p.name, imagem: (p.pictures?.[0]?.url || "").replace(/^http:/, "https:"), preco: m.price, precoOriginal: de,
+    return { id: "ml-" + id, nome: p.name, imagem: (p.pictures?.[0]?.url || "").replace(/^http:/, "https:"), preco: m.price, precoOriginal: de,
              desconto: de ? Math.round((1 - m.price / de) * 100) : 0, nota: 0, vendas: 0, link: "",
-             linkProduto: `https://www.mercadolivre.com.br/p/${c.id}` };
-  }));
-  return ofertas.filter(Boolean);
+             linkProduto: `https://www.mercadolivre.com.br/p/${id}` };
+  }))).filter(Boolean);
+  if (!ofertas.length) {
+    const negados = get.erros.filter(e => /^\/products\/\w+\/items$/.test(e.caminho) && [401, 403, 429].includes(e.status));
+    if (negados.length) throw new Error(`a loja não liberou o preço de ${negados.length} de ${ids.length} produtos (erro ${negados[0].status})`);
+    throw new Error(`${ids.length} produtos vistos em "${nicho}", nenhum com preço à venda`);
+  }
+  return ofertas;
 }
 
 export const BUSCAS = { shopee: buscaShopee, amazon: buscaAmazon, mercadolivre: buscaML };

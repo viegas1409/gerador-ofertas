@@ -221,10 +221,14 @@ async function tokenMercadoLivre(env) {
 // devolve uma função que consulta a API; null quando a loja não responde aquela consulta
 export async function mlApi(env) {
   const tk = await tokenMercadoLivre(env);
-  return async p => {
+  const get = async p => {
     const r = await fetch("https://api.mercadolibre.com" + p, { headers: { Authorization: "Bearer " + tk } });
-    return r.ok ? r.json() : null;
+    if (r.ok) return r.json();
+    get.erros.push({ caminho: p, status: r.status });
+    return null;
   };
+  get.erros = [];  // consultas recusadas, para o robô explicar por que não trouxe nada
+  return get;
 }
 
 async function mercadoLivre(link, env) {

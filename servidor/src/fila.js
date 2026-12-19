@@ -115,12 +115,21 @@ async function rodar(env, loja, cfg, antes, quando) {
     const vistos = (await env.DADOS.get("vistos:" + loja, "json")) || {};
     for (const id in vistos) if (quando - vistos[id] > REPETE) delete vistos[id];
     const achadas = await BUSCAS[loja](env, { nicho, pagina, cfg, jaVisto: id => !!vistos[id] });
+    let repetidas = 0, semDesconto = 0, notaBaixa = 0;
     for (const o of achadas) {
       if (novas.length >= cfg.porPalavra) break;
-      if (vistos[o.id] || !o.nome || !o.preco || o.desconto < cfg.descontoMin) continue;
-      if (o.nota && o.nota < cfg.notaMin) continue;
+      if (!o.nome || !o.preco) continue;
+      if (vistos[o.id]) { repetidas++; continue; }
+      if (o.desconto < cfg.descontoMin) { semDesconto++; continue; }
+      if (o.nota && o.nota < cfg.notaMin) { notaBaixa++; continue; }
       novas.push({ ...o, loja, palavra: nicho, criada: quando });
       vistos[o.id] = quando;
+    }
+    // veio vazia: diz o motivo em vez de só "0 novas"
+    if (!novas.length) {
+      const m = [semDesconto && `${semDesconto} com menos de ${cfg.descontoMin}% de desconto`, repetidas && `${repetidas} já mostrados`,
+                 notaBaixa && `${notaBaixa} com nota baixa`].filter(Boolean).join(", ");
+      estado.erro = m ? `nada novo em ${nicho}: ${m}` : `nada novo em ${nicho}`;
     }
     if (novas.length) await env.DADOS.put("vistos:" + loja, JSON.stringify(vistos));
     estado.novas = novas.length;
