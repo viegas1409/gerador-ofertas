@@ -350,19 +350,30 @@ function atualizar() {
 }
 
 /* ---------- link (colar / compartilhado de outro app) ---------- */
+// separa nome e preço do texto que as lojas copiam junto com o link
+function lerTextoLoja(texto) {
+  let t = (texto || "").replace(/https?:\/\/\S+/g, " ").replace(/[*_~]/g, "").replace(/\s+/g, " ").trim()
+    .replace(/^(confira|olha|veja|olhe|d[êe] uma olhada)( s[óo])?( (esse|este|isso|em))?( produto)?( (na|no|em) (shopee|amazon|mercado livre))?( (esse|este) produto)?\s*[:!,-]?\s*/i, "");
+  let preco = "";
+  const m = t.match(/[\s(,-]*(?:(?:por|a partir de|apenas|s[óo])\s+)*R\$\s?(\d[\d.]*(?:,\d{1,2})?)/i);
+  if (m) { preco = m[1].replace(/\.$/, ""); t = t.slice(0, m.index); }
+  t = t.replace(/[\s.,!-]*\b((compre|encontre|garanta|aproveite)( (já|agora))?\s+)?(na|no) (shopee|amazon|mercado livre)\b.*$/i, "")
+    .replace(/^["“'\s]+|["”'\s.,:!-]+$/g, "");
+  return { nome: t.slice(0, 140), preco };
+}
+let ultimoLink = "";
 function aplicarCompartilhado(texto, titulo) {
   const m = (texto || "").match(/https?:\/\/\S+/);
   if (!m) return false;
   const link = m[0].replace(/[)\].,;!]+$/, "");
+  // outro produto: não deixa nome, preço ou foto da oferta anterior
+  if (ultimoLink && ultimoLink !== link) { $("nome").value = $("por").value = $("de").value = ""; foto = null; $("zoomBox").style.display = "none"; }
+  ultimoLink = link;
   $("link").value = link;
   const loja = lojaDoLink(link); if (loja) { $("loja").value = loja; carregarCupons(); }
-  // o texto compartilhado pelas lojas costuma trazer o nome do produto
-  let resto = (texto.replace(m[0], "") + " " + (titulo || "")).replace(/\s+/g, " ")
-    .replace(/^(confira|olha|veja|olhe)( (esse|este|isso))?( produto)?( (na|no|em) [\w ]+?)?[:!]?\s*/i, "")
-    .replace(/\b(na|no) (shopee|amazon|mercado livre)\b.*$/i, "").trim();
-  const preco = resto.match(/\s*(?:por|a partir de|apenas)?\s*R\$\s?([\d.,]+)\s*$/i);
-  if (preco) { if (!$("por").value) $("por").value = preco[1]; resto = resto.slice(0, preco.index).trim(); }
-  if (resto && !$("nome").value) $("nome").value = resto.slice(0, 140);
+  const lido = lerTextoLoja(texto), nome = lido.nome || lerTextoLoja(titulo).nome;
+  if (lido.preco && !$("por").value) $("por").value = lido.preco;
+  if (nome && !$("nome").value) $("nome").value = nome;
   textoEditado = false; atualizar();
   buscarProduto(link);
   return true;
@@ -408,7 +419,8 @@ async function buscarProduto(link) {
     else if (temFoto) status("Foto encontrada! Preencha os preços.", "bom");
     else if (/sem-credencial/.test(j.fonte || "")) {
       const nl = { shopee: "Shopee", mercadolivre: "Mercado Livre" }[j.loja] || "loja";
-      status(`✓ Link da ${nl} identificado. Digite nome e preços (o preenchimento automático da ${nl} começa quando a API dela for ligada). A foto vai pela prévia do link.`, "bom");
+      const falta = [!$("nome").value && "o nome", !$("por").value && "o preço", !foto && "a foto"].filter(Boolean);
+      status(`✓ Link da ${nl} identificado. ` + (falta.length ? `A ${nl} só libera os dados pela API, que ainda não está ligada. Falta preencher: ${falta.join(", ")}.` : "Confira os dados antes de enviar."), "bom");
     }
     else status("Não achei a foto. Escolha da galeria e preencha os preços.", "erro");
   } catch (e) {
@@ -429,7 +441,7 @@ $("colar").onclick = async () => {
   } catch (e) { status("Toque e segure no campo para colar.", "erro"); }
 };
 $("link").addEventListener("input", () => { const l = lojaDoLink($("link").value); if (l && l !== $("loja").value) { $("loja").value = l; carregarCupons(); } atualizar(); });
-$("link").addEventListener("paste", () => setTimeout(() => { const v = $("link").value.match(/https?:\/\/\S+/); if (v) buscarProduto(v[0]); }, 50));
+$("link").addEventListener("paste", e => { if (aplicarCompartilhado((e.clipboardData || { getData: () => "" }).getData("text"))) e.preventDefault(); });
 
 /* ---------- foto + zoom + arrastar ---------- */
 $("imgarq").addEventListener("change", e => {
