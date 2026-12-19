@@ -260,14 +260,14 @@ async function mercadoLivre(link, env) {
     const it = await get(`/items/${item}`);
     if (it && it.title) {
       return { nome: it.title, imagem: (it.pictures?.[0]?.secure_url || it.thumbnail || "").replace(/-[A-Z]\.(jpg|webp)$/, "-O.$1"),
-               preco: it.price, precoOriginal: it.original_price, fonte: "API Mercado Livre" };
+               preco: it.price, precoOriginal: it.original_price, catalogo: catalogo || it.catalog_product_id || "", fonte: "API Mercado Livre" };
     }
   }
   if (catalogo) {
     const p = await get(`/products/${catalogo}`);
     if (p && p.name) {
       const bb = p.buy_box_winner || {};
-      return { nome: p.name, imagem: p.pictures?.[0]?.url || "", preco: bb.price || null, precoOriginal: bb.original_price || null,
+      return { nome: p.name, imagem: p.pictures?.[0]?.url || "", preco: bb.price || null, precoOriginal: bb.original_price || null, catalogo,
                fonte: "API Mercado Livre" };
     }
   }
