@@ -657,6 +657,7 @@ function baixarFotosFila() {
       .then(b => {
         if (!b) return;
         fotosFila.set(o.id, new File([b], "produto.jpg", { type: b.type || "image/jpeg" }));
+        if (!o.preco) return;
         const img = new Image();
         img.onload = async () => { const f = await arteDaOferta(o, img); if (f) artesFila.set(o.id, f); };
         img.src = URL.createObjectURL(b);
@@ -681,16 +682,16 @@ function desenharFila() {
       <img class="fotoGrande" src="${esc(o.imagem)}" alt="" referrerpolicy="no-referrer">
       <div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
       <h2>${esc(o.nome)}</h2>
-      <div class="precos"><b>${brl(o.preco)}</b>${o.precoOriginal ? `<s>${brl(o.precoOriginal)}</s>` : ""}${o.desconto ? `<span class="selo">${Math.round(o.desconto)}% off</span>` : ""}</div>
+      <div class="precos"><b>${o.preco ? brl(o.preco) : "Falta o preço"}</b>${o.precoOriginal ? `<s>${brl(o.precoOriginal)}</s>` : ""}${o.desconto ? `<span class="selo">${Math.round(o.desconto)}% off</span>` : ""}</div>
       ${o.link ? `<button class="enviar zap">Enviar no WhatsApp</button>
       <div class="acoes"><button class="editar">Editar</button><button class="descartar">Descartar</button></div>`
-      : `<p class="dica">Abra o produto, gere o seu link de afiliado, copie e volte aqui para colar.</p>
+      : `<p class="dica">${o.preco ? "" : "Veja se o preço está bom. "}Abra o produto, gere o seu link de afiliado, copie e volte aqui para colar.</p>
       <div class="acoes"><button class="abrirML">1. Abrir</button><button class="colarLink principal">2. Colar link</button></div>
       <div class="acoes"><button class="descartar">Descartar</button></div>`}
     </article>
     ${resto.length ? `<h2 class="titulo">Depois desta</h2>` : ""}${resto.map(x => `
     <button class="linhaOferta" data-id="${esc(x.id)}"><img src="${esc(x.imagem)}" alt="" loading="lazy" referrerpolicy="no-referrer">
-      <span><strong>${esc(x.nome)}</strong><small>${NOMES[x.loja] || ""} · <b>${brl(x.preco)}</b>${x.desconto ? ` · ${Math.round(x.desconto)}% off` : ""}</small></span>
+      <span><strong>${esc(x.nome)}</strong><small>${NOMES[x.loja] || ""} · <b>${x.preco ? brl(x.preco) : "Falta o preço"}</b>${x.desconto ? ` · ${Math.round(x.desconto)}% off` : ""}</small></span>
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>`).join("")}`;
 }
 /* opções prontas; se o servidor mandar outro valor, ele entra na lista */
@@ -723,7 +724,7 @@ async function carregarFila() {
   if (!chave()) { telaSemChave("Falta a chave do app"); statusFila("Robôs desligados: falta a chave do app."); desenharFila(); return; }
   statusFila("Carregando…");
   try {
-    const j = await api("/fila");
+    const j = await api("/fila?v=2");
     const feitas = lerJ("feitas"), links = lerJ("linksML");
     filaAtual = (j.fila || []).filter(o => !feitas[o.id]).map(o => ({ ...o, link: o.link || links[o.id]?.v || "" }));
     const c = j.config;
@@ -794,7 +795,21 @@ async function colarLinkML(o) {
   if (!l) return;
   if (!ok(l)) { statusFila("Esse não parece um link de afiliado do Mercado Livre. Ele costuma começar com meli.la", "erro"); return; }
   if (Object.entries(lerJ("linksML")).some(([id, x]) => id !== o.id && x.v === l)) { statusFila("Esse link já foi usado em outra oferta. Gere o link deste produto.", "erro"); return; }
+  if (!o.preco) { completarPreco(o, l); return; }
   o.link = l; anotar("linksML", o.id, l); desenharFila(); statusFila("Link colado! Agora toque em Enviar no WhatsApp.", "bom");
+}
+
+// oferta sem preço: leva para a tela Criar com link, nome e foto, e tenta achar o preço pelo link
+async function completarPreco(o, link) {
+  mostrarAba("criar"); $("limpar").onclick(); ultimoLink = link;
+  $("link").value = link; $("nome").value = o.nome; $("loja").value = o.loja; carregarCupons(); atualizar();
+  await buscarProduto(link);
+  if (!$("nome").value) $("nome").value = o.nome;
+  if (!foto && o.imagem) await carregarFotoUrl(o.imagem);
+  atualizar();
+  if ($("por").value) status("Preço encontrado! Confira antes de enviar.", "bom");
+  else { status("Agora digite o preço que aparece no Mercado Livre.", "bom"); $("por").focus(); }
+  tirarDaFila(o.id, "enviada");
 }
 
 function ofertaPara(o) {
