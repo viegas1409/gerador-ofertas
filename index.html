@@ -677,7 +677,14 @@ function desenharFila() {
   }
   const o = filaAtual.find(x => x.id === destaque) || filaAtual[0], resto = filaAtual.filter(x => x !== o);
   const tags = [NOMES[o.loja], o.palavra && o.palavra[0].toUpperCase() + o.palavra.slice(1), o.nota && "Nota " + String(o.nota).replace(".", ","), o.vendas && o.vendas.toLocaleString("pt-BR") + " vendidos", quandoTxt(o.criada)].filter(Boolean);
-  $("listaFila").innerHTML = `
+  const semLink = filaAtual.filter(x => x.loja === "mercadolivre" && !x.link);
+  $("listaFila").innerHTML = `${semLink.length > 1 || (semLink.length && lerJ("loteML").ids) ? `
+    <div class="card" id="loteML"><h2>Links do Mercado Livre de uma vez</h2>
+      <p class="dica" style="margin-bottom:12px">Copie os produtos, cole no gerador do Mercado Livre e traga os links prontos.</p>
+      <button class="loteCopiar">1. Copiar ${Math.min(semLink.length, MAX_LOTE)} produto${semLink.length > 1 ? "s" : ""}</button>
+      <button class="loteAbrir" style="margin:10px 0">2. Abrir o gerador</button>
+      <button class="loteColar principal">3. Colar os links prontos</button>
+      <textarea id="loteTexto" rows="3" aria-label="Links prontos" placeholder="Se preferir, cole os links aqui" style="margin-top:10px;min-height:0;height:72px"></textarea></div>` : ""}
     <article class="card destaque" data-id="${esc(o.id)}">
       <img class="fotoGrande" src="${esc(o.imagem)}" alt="" referrerpolicy="no-referrer">
       <div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
@@ -806,6 +813,43 @@ function usarLinkML(o, texto) {
   if (o.semPreco) { completarPreco(o, l, texto); return; }
   o.link = l; anotar("linksML", o.id, l); desenharFila(); statusFila("Link colado! Agora toque em Enviar no WhatsApp.", "bom");
 }
+/* links em lote: a pessoa gera todos de uma vez no gerador oficial e o app distribui nas ofertas */
+const MAX_LOTE = 10;
+function copiarLote() {
+  const l = filaAtual.filter(x => x.loja === "mercadolivre" && !x.link).slice(0, MAX_LOTE);
+  guardar("loteML", JSON.stringify({ ids: l.map(o => o.id) }));
+  navigator.clipboard.writeText(l.map(o => o.linkProduto).join("\n"))
+    .then(() => statusFila(`${l.length} produtos copiados! Agora toque em Abrir o gerador e cole lá.`, "bom"))
+    .catch(() => statusFila("O celular não deixou copiar. Tente de novo.", "erro"));
+}
+let loteRodando = false;
+async function usarLote(texto) {
+  if (loteRodando) return;
+  const todos = [...new Set(((texto || "").match(/https?:\/\/[^\s"'<>]+/g) || []).map(linkDoTexto))];
+  const usados = new Set(Object.values(lerJ("linksML")).map(x => x.v)), links = todos.filter(l => linkAfiliadoML(l) && !usados.has(l)).slice(0, 30);
+  if (!links.length) { statusFila(todos.length ? "Esses links são comuns ou já foram usados. Copie os links prontos do gerador." : "Nenhum link copiado. Copie os links prontos no gerador.", "erro"); return; }
+  const ids = lerJ("loteML").ids || [], livres = new Set(filaAtual.filter(x => x.loja === "mercadolivre" && !x.link).map(x => x.id));
+  let ok = 0, semPreco = 0; const perdidos = [];
+  loteRodando = true;
+  try {
+    for (let i = 0; i < links.length; i++) {
+      statusFila(`Conferindo link ${i + 1} de ${links.length}…`);
+      let j = null;
+      try { const r = await buscarComRepeticao(SERVIDOR + "/produto?url=" + encodeURIComponent(links[i])); if (r.ok) j = await r.json(); } catch (e) {}
+      // o código do produto no link diz de qual oferta ele é; sem o código, vale a ordem em que foi copiado
+      const codigo = j && (j.catalogo || (String(j.urlFinal || "").match(/\/p\/(MLB\d+)/) || [])[1]);
+      const id = codigo ? "ml-" + codigo : links.length === ids.length ? ids[i] : "";
+      const o = livres.has(id) && filaAtual.find(x => x.id === id);
+      if (!o) { perdidos.push(links[i]); continue; }
+      livres.delete(id); o.link = links[i]; anotar("linksML", o.id, links[i]); ok++;
+      if (o.semPreco) { aplicarProduto(o, j); if (!o.preco) semPreco++; }
+    }
+  } finally { loteRodando = false; }
+  if (ok) guardar("loteML", "{}");
+  filaAtual.sort((a, b) => !!(b.link && b.preco) - !!(a.link && a.preco)); destaque = null;  // as prontas primeiro
+  desenharFila(); window.scrollTo({ top: 0, behavior: "smooth" });
+  statusFila(`${ok} oferta(s) com link.` + (semPreco ? ` ${semPreco} sem preço: digite antes de compartilhar.` : "") + (perdidos.length ? ` ${perdidos.length} link(s) não bateram com a fila; cole um por um.` : ""), ok ? "bom" : "erro");
+}
 // voltou do Mercado Livre com o link copiado: preenche sozinho, se o celular já tiver permitido ler o que foi copiado
 let abertaML = null;
 async function voltouDoML() {
@@ -845,19 +889,21 @@ async function prepararArte(o) {
   const f = await arteDaOferta(o, img);
   if (f && o.preco === preco && o.precoOriginal === de) artesFila.set(o.id, f);  // ignora a arte de um preço que já mudou
 }
+// vale o produto do link: é ele que o cliente vai abrir
+function aplicarProduto(o, j, lido = null) {
+  if (!j) return;
+  if (j.nome) o.nome = j.nome.slice(0, 140);
+  if (j.imagem && j.imagem !== o.imagem) { o.imagem = j.imagem; fotosFila.delete(o.id); artesFila.delete(o.id); }
+  const digitou = o.preco && o.preco !== lido;
+  salvarPreco(o, digitou ? o.preco : j.preco || o.preco, digitou ? o.precoOriginal : j.precoOriginal);
+}
 async function completarPreco(o, link, texto) {
   o.link = link; anotar("linksML", o.id, link); destaque = o.id;
   const lido = num(lerTextoLoja(texto).preco); if (lido) salvarPreco(o, lido, null);
   desenharFila(); statusFila("Link colado! Buscando nome, foto e preço…");
   try {
     const r = await buscarComRepeticao(SERVIDOR + "/produto?url=" + encodeURIComponent(link)), j = await r.json();
-    if (r.ok) {
-      // vale o produto do link: é ele que o cliente vai abrir
-      if (j.nome) o.nome = j.nome.slice(0, 140);
-      if (j.imagem && j.imagem !== o.imagem) { o.imagem = j.imagem; fotosFila.delete(o.id); artesFila.delete(o.id); }
-      const digitou = o.preco && o.preco !== lido;
-      salvarPreco(o, digitou ? o.preco : j.preco || o.preco, digitou ? o.precoOriginal : j.precoOriginal);
-    }
+    if (r.ok) aplicarProduto(o, j, lido);
   } catch (e) {}
   const digitando = document.activeElement?.id === "porFila" || document.activeElement?.id === "deFila";
   if (!digitando) desenharFila();
@@ -881,6 +927,12 @@ async function tirarDaFila(id, acao) {
 }
 $("listaFila").addEventListener("click", e => {
   if (e.target.classList.contains("irBuscar")) { buscarAgora(); return; }
+  if (e.target.classList.contains("loteCopiar")) { copiarLote(); return; }
+  if (e.target.classList.contains("loteAbrir")) { abertaML = null; window.open("https://www.mercadolivre.com.br/afiliados/linkbuilder", "_blank", "noopener"); return; }
+  if (e.target.classList.contains("loteColar")) {
+    const escrito = $("loteTexto").value; if (escrito.trim()) { usarLote(escrito); return; }
+    navigator.clipboard.readText().then(usarLote, () => { statusFila("O celular não deixou ler o que foi copiado. Cole no campo abaixo do botão.", "erro"); $("loteTexto").focus(); }); return;
+  }
   if (e.target.classList.contains("irCriar")) { mostrarAba("criar"); $("link").focus(); return; }
   const card = e.target.closest("[data-id]"); if (!card) return;
   const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
