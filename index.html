@@ -146,6 +146,11 @@
 <main class="wrap" id="telaFila" hidden>
   <button id="avisoChave" class="aviso" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/></svg><span><b>Falta conectar os robôs</b>Cole a chave do app uma única vez</span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
   <div class="estado" id="boxFila"><span id="statusFila" role="status"></span><button id="recarregarFila" aria-label="Atualizar a fila"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button></div>
+  <div class="linha" id="filtros" style="margin-bottom:14px" hidden>
+    <select id="fLoja" aria-label="Filtrar por loja"></select>
+    <select id="fNicho" aria-label="Filtrar por nicho"></select>
+    <select id="fOrdem" aria-label="Ordem"><option value="novas">Novas</option><option value="desconto">Desconto</option></select>
+  </div>
   <div id="listaFila"></div>
 </main>
 
@@ -215,15 +220,22 @@
     <div class="passo"><span>3</span><h2>Veja como vai ficar</h2></div>
     <div class="previa"><button id="verArte" class="on" aria-pressed="true">Arte</button><button id="verTexto" aria-pressed="false">Texto</button></div>
     <div id="painelArte">
+      <div class="chips" id="formatos" role="group" aria-label="Formato da arte" style="margin-bottom:12px"><button type="button" data-f="atual" class="on" aria-pressed="true">Feed 4:5</button><button type="button" data-f="quadrado" aria-pressed="false">Quadrado</button><button type="button" data-f="story" aria-pressed="false">Story</button></div>
       <canvas id="tela" width="1080" height="1350" role="img" aria-label="Prévia da arte da oferta"></canvas>
       <div id="zoomBox" style="display:none"><label for="zoom" style="margin-top:12px">Zoom da foto</label><input type="range" id="zoom" min="1" max="4" step="0.01" value="1"><p class="dica">Arraste a foto na prévia para ajustar.</p></div>
-      <div class="acoes"><button id="baixar">Salvar imagem</button></div>
+      <div class="acoes"><button id="baixar">Salvar imagem</button><button id="compartilharArte">Compartilhar imagem</button></div>
     </div>
     <div id="painelTexto" hidden>
+      <label for="modelo">Modelo do texto</label><select id="modelo"><option value="">Alternar sozinho</option><option value="0">Clássico</option><option value="1">Direto</option><option value="2">Economia</option><option value="3">Achadinho</option></select>
       <label for="texto">Mensagem</label><textarea id="texto"></textarea>
       <div class="acoes"><button id="copiarTxt">Copiar texto</button></div>
     </div>
   </div>
+</main>
+
+<main class="wrap" id="telaResultados" hidden>
+  <div class="card"><h2>Compartilhadas</h2><div id="resEnvios"></div><p class="dica">Contadas neste celular.</p></div>
+  <div class="card"><h2>Comissões da Shopee</h2><div id="resComissoes" role="status"></div></div>
 </main>
 
 <div id="aviso" role="status" hidden></div>
@@ -232,12 +244,18 @@
   <button id="abaFila"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Fila</span><span class="contador" id="qtdFila" hidden></span></button>
   <button id="abaCriar"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>Criar</span></button>
   <button id="abaRobos"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4M9 13v2M15 13v2"/></svg><span>Robôs</span></button>
+  <button id="abaResultados"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg><span>Resultados</span></button>
 </div></nav>
 
 <script>
 const SERVIDOR = "https://gerador-ofertas.viegas1409.workers.dev";  // endereço do Cloudflare Worker
 const $ = id => document.getElementById(id);
-const W = 1080, H = 1350;
+const LAYOUTS = {  // medidas de cada formato da arte
+  atual:    { W:1080, H:1350, topo:84,  cy:160, ch:1000, fy:200, fh:520, y:760,  by:1192, bh:108 },
+  quadrado: { W:1080, H:1080, topo:64,  cy:120, ch:800,  fy:150, fh:330, y:510,  by:944,  bh:96 },
+  story:    { W:1080, H:1920, topo:300, cy:370, ch:1080, fy:410, fh:600, y:1050, by:1480, bh:108 },
+};
+let formato = "atual", lay = LAYOUTS.atual;  // formato à vista e formato sendo desenhado
 let ctx = $("tela").getContext("2d");
 let foto = null, zoom = 1, panX = 0, panY = 0, textoEditado = false;
 let fotoArquivo = null, fotoDoArquivo = null;  // foto do produto pronta para envio
@@ -256,14 +274,14 @@ const num = t => {
 const brl = v => v.toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const ler = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
-function status(msg, tipo = "") { const s = $("status"); s.textContent = msg; s.className = tipo; delete s.dataset.repetir;
+function status(msg, tipo = "") { const s = $("status"); s.textContent = msg; s.className = tipo; delete s.dataset.repetir; delete s.dataset.robos;
   const b = s.getBoundingClientRect();
   if (msg && !$("telaCriar").hidden && b.bottom < 90) { $("aviso").textContent = msg; $("aviso").hidden = false; clearTimeout(status.t); status.t = setTimeout(() => { $("aviso").hidden = true; }, 3500); }
 }
 
 function lojaDoLink(u) {
   u = u.toLowerCase();
-  if (u.includes("shopee")) return "shopee";
+  if (u.includes("shopee") || u.includes("shope.ee")) return "shopee";
   if (u.includes("amazon") || u.includes("amzn")) return "amazon";
   if (u.includes("mercadoli") || u.includes("meli.la")) return "mercadolivre";
   return null;
@@ -295,19 +313,24 @@ function quebrar(texto, larg, max) {
   }
   return linhas;
 }
-const AREA = { x: 100, y: 200, w: 880, h: 520 };  // area da foto
+const areaFoto = l => ({ x: 100, y: l.fy, w: 880, h: l.fh });
 
-function desenhar(d = dados(), img = foto, z = zoom, px = panX, py = panY) {
+function desenhar(d = dados(), img = foto, z = zoom, px = panX, py = panY, fmt = formato) {
+  const antes = lay; lay = LAYOUTS[fmt];
+  try { pintar(d, img, z, px, py); } finally { lay = antes; }
+}
+function pintar(d, img, z, px, py) {
+  const { W, H } = lay;
   ctx.fillStyle = "#6D28D9"; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const topo = d.assinatura || (d.loja === "outra" ? "Oferta do dia" : `Oferta ${LOJAS[d.loja] || ""}`);
   let tam = 72; do { ctx.font = `600 ${tam}px ${TITULO}`; tam -= 4; } while (ctx.measureText(topo).width > W - 140 && tam > 32);
-  ctx.fillText(topo, W / 2, 84);
+  ctx.fillText(topo, W / 2, lay.topo);
 
-  const cx = 50, cy = 160, cw = W - 100, ch = 1000;
+  const cx = 50, cy = lay.cy, cw = W - 100, ch = lay.ch;
   ctx.fillStyle = "#fff"; ret(cx, cy, cw, ch, 44); ctx.fill();
 
-  const A = AREA;
+  const A = areaFoto(lay);
   if (img) {
     ctx.save(); ret(A.x, A.y, A.w, A.h, 20); ctx.clip();
     const base = Math.min(A.w / img.naturalWidth, A.h / img.naturalHeight) * z;
@@ -327,7 +350,7 @@ function desenhar(d = dados(), img = foto, z = zoom, px = panX, py = panY) {
     ctx.font = `800 28px ${FONTE}`; ctx.fillText("OFF", sx, sy + 40);
   }
 
-  let y = A.y + A.h + 40;
+  let y = lay.y;
   ctx.fillStyle = "#2A1650"; ctx.textAlign = "left"; ctx.textBaseline = "top";
   ctx.font = `700 42px ${FONTE}`;
   for (const l of quebrar(d.nome || "Nome do produto", cw - 100, 2)) { ctx.fillText(l, cx + 50, y); y += 54; }
@@ -352,41 +375,84 @@ function desenhar(d = dados(), img = foto, z = zoom, px = panX, py = panY) {
     ctx.fillStyle = "#6D28D9"; ctx.fillText(ct, cx + 72, y + 12);
   }
 
-  ctx.fillStyle = "#FFC93C"; ret(cx, 1192, cw, 108, 54); ctx.fill();
+  ctx.fillStyle = "#FFC93C"; ret(cx, lay.by, cw, lay.bh, lay.bh / 2); ctx.fill();
   ctx.fillStyle = "#2A1650"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const cta = d.chamada || "CLIQUE NO LINK E APROVEITE!";
   tam = 44; do { ctx.font = `800 ${tam}px ${FONTE}`; tam -= 2; } while (ctx.measureText(cta).width > cw - 80 && tam > 22);
-  ctx.fillText(cta, W / 2, 1249);
+  ctx.fillText(cta, W / 2, lay.by + lay.bh / 2 + 3);
 }
 
 // Desenha a arte de uma oferta (da fila) num canvas separado e devolve o arquivo JPG.
-async function arteDaOferta(o, img) {
+async function arteDaOferta(o, img, fmt = "atual") {
   await fontes;
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
   const desc = o.precoOriginal && o.preco && o.precoOriginal > o.preco ? Math.round((1 - o.preco / o.precoOriginal) * 100) : 0;
   const d = { nome: o.nome, de: o.precoOriginal, por: o.preco, desconto: desc, loja: o.loja, cupom: "",
               chamada: $("chamada").value.trim(), assinatura: $("assinatura").value.trim() };
+  return arteEmArquivo(d, img, 1, 0, 0, fmt);
+}
+// desenha fora da tela e devolve o arquivo JPG
+function arteEmArquivo(d, img, z, px, py, fmt, nome = "oferta.jpg") {
+  const c = document.createElement("canvas"); c.width = LAYOUTS[fmt].W; c.height = LAYOUTS[fmt].H;
   const salvo = ctx; ctx = c.getContext("2d");
-  try { desenhar(d, img, 1, 0, 0); } finally { ctx = salvo; }
-  return new Promise(ok => c.toBlob(b => ok(b ? new File([b], "oferta.jpg", { type: "image/jpeg" }) : null), "image/jpeg", 0.92));
+  try { desenhar(d, img, z, px, py, fmt); } finally { ctx = salvo; }
+  return new Promise(ok => c.toBlob(b => ok(b ? new File([b], nome, { type: "image/jpeg" }) : null), "image/jpeg", 0.92));
 }
 
-function gerarTexto() { return textoOferta(dados(), $("linkCupons").value.trim()); }
-function textoOferta(d, cupons) {
-  const l = [];
-  const nomeLoja = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" }[d.loja] || "loja";
-  l.push(`🛍️ *${d.nome || "Produto"}*`, "");
-  if (d.de && d.por && d.de > d.por) l.push(`❌De: ~${brl(d.de)}~`);
-  if (d.por) l.push(`✅Por: *${brl(d.por)}*`);
+// fecho comum dos modelos novos: cupom, link, cupons da loja e aviso
+function rodapeTexto(l, d, cupons, nomeLoja) {
   if (d.cupom) l.push(`🎟️Cupom: *${d.cupom.toUpperCase()}*`);
   l.push("", "🔗 Link para comprar:👇", d.link || "(cole o link)");
   if (cupons) l.push("", `🏷️ Resgate os cupons de desconto da ${nomeLoja} aqui👇 ${cupons}`);
-  l.push("", "⚠️ _Essa promoção pode aumentar ou esgotar a qualquer momento!_");
+  l.push("", "_Preço e estoque podem mudar na loja._");
   return l.join("\n");
+}
+const temDePor = d => d.de && d.por && d.de > d.por;
+const MODELOS = [
+  { nome: "Clássico", f(d, cupons, nomeLoja) {
+    const l = [];
+    l.push(`🛍️ *${d.nome || "Produto"}*`, "");
+    if (d.de && d.por && d.de > d.por) l.push(`❌De: ~${brl(d.de)}~`);
+    if (d.por) l.push(`✅Por: *${brl(d.por)}*`);
+    if (d.cupom) l.push(`🎟️Cupom: *${d.cupom.toUpperCase()}*`);
+    l.push("", "🔗 Link para comprar:👇", d.link || "(cole o link)");
+    if (cupons) l.push("", `🏷️ Resgate os cupons de desconto da ${nomeLoja} aqui👇 ${cupons}`);
+    l.push("", "⚠️ _Essa promoção pode aumentar ou esgotar a qualquer momento!_");
+    return l.join("\n");
+  } },
+  { nome: "Direto", f(d, cupons, nomeLoja) {
+    const l = [`*${d.nome || "Produto"}*`];
+    if (d.por) l.push(`💵 *${brl(d.por)}*`);
+    return rodapeTexto(l, d, cupons, nomeLoja);
+  } },
+  { nome: "Economia", f(d, cupons, nomeLoja) {
+    const l = [`💰 *${d.nome || "Produto"}*`, ""];
+    if (temDePor(d)) l.push(`Economize ${brl(d.de - d.por)} na ${nomeLoja}`, `De ~${brl(d.de)}~ por *${brl(d.por)}*`);
+    else if (d.por) l.push(`Por *${brl(d.por)}*`);
+    return rodapeTexto(l, d, cupons, nomeLoja);
+  } },
+  { nome: "Achadinho", f(d, cupons, nomeLoja) {
+    const l = ["👀 Olha esse achadinho que separei:", "", `*${d.nome || "Produto"}*`];
+    if (d.por) l.push(`Está por *${brl(d.por)}*`);
+    return rodapeTexto(l, d, cupons, nomeLoja);
+  } },
+];
+const modeloDaVez = () => ler("modeloFixo") !== "" ? Number(ler("modeloFixo")) : (Number(ler("modeloVez")) || 0) % MODELOS.length;
+// só avança depois de compartilhar
+function avancarModelo() { if (ler("modeloFixo") === "") guardar("modeloVez", String((modeloDaVez() + 1) % MODELOS.length)); }
+let modeloCriar = null;  // o texto em Criar não troca de modelo enquanto a oferta é a mesma
+function gerarTexto() { if (modeloCriar === null) modeloCriar = modeloDaVez(); return textoOferta(dados(), $("linkCupons").value.trim(), modeloCriar); }
+function textoOferta(d, cupons, modelo = modeloDaVez()) {
+  const nomeLoja = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" }[d.loja] || "loja";
+  return (MODELOS[modelo] || MODELOS[0]).f(d, cupons, nomeLoja);
 }
 
 let arquivoPronto = null, timerArq = null;
 const pngBlob = () => new Promise(r => $("tela").toBlob(r, "image/jpeg", 0.92));
+async function arteParaZap() {
+  if (formato !== "story") return new File([await pngBlob()], nomeArquivo(), { type: "image/jpeg" });
+  const k = LAYOUTS.atual.fh / LAYOUTS.story.fh;
+  return arteEmArquivo(dados(), foto, zoom, panX * k, panY * k, "atual", nomeArquivo());
+}
 function nomeArquivo() {
   return (dados().nome || "oferta").normalize("NFD").replace(/[^\w\s-]/g, "").trim().slice(0, 40).replace(/\s+/g, "-").toLowerCase() + ".jpg";
 }
@@ -398,7 +464,7 @@ function atualizar() {
   desenhar();
   if (!textoEditado) $("texto").value = gerarTexto();
   clearTimeout(timerArq);
-  timerArq = setTimeout(async () => { arquivoPronto = new File([await pngBlob()], nomeArquivo(), { type: "image/jpeg" }); }, 250);
+  timerArq = setTimeout(async () => { arquivoPronto = await arteParaZap(); }, 250);
 }
 
 /* ---------- link (colar / compartilhado de outro app) ---------- */
@@ -420,7 +486,7 @@ function aplicarCompartilhado(texto, titulo) {
   const link = m[0].replace(/[)\].,;!]+$/, "");
   // outro produto: não deixa nome, preço ou foto da oferta anterior
   if (ultimoLink && ultimoLink !== link) { $("nome").value = $("por").value = $("de").value = ""; foto = null; $("zoomBox").style.display = "none"; }
-  ultimoLink = link;
+  ultimoLink = link; modeloCriar = null;
   $("link").value = link;
   const loja = lojaDoLink(link); if (loja) { $("loja").value = loja; carregarCupons(); }
   const lido = lerTextoLoja(texto), nome = lido.nome || lerTextoLoja(titulo).nome;
@@ -433,32 +499,49 @@ function aplicarCompartilhado(texto, titulo) {
 
 /* ---------- busca automática (foto, nome, preços) ---------- */
 let buscaAtual = 0;
-function carregarFotoUrl(src) {
+// a foto passa pelo servidor, que exige a chave (por isso não dá para usar <img src>)
+async function baixarImg(src) {
+  try {
+    const r = await fetch(SERVIDOR + "/img?url=" + encodeURIComponent(src), { headers: { "X-Chave": chave() } });
+    return r.ok ? await r.blob() : null;
+  } catch (e) { return null; }
+}
+async function carregarFotoUrl(src) {
+  const id = buscaAtual, b = await baixarImg(src);
+  if (!b || id !== buscaAtual) return false;
   return new Promise(ok => {
-    const img = new Image(); img.crossOrigin = "anonymous";
-    img.onload = () => { foto = img; zoom = 1; panX = panY = 0; $("zoom").value = 1; $("zoomBox").style.display = "block"; atualizar(); ok(true); };
+    const img = new Image();
+    img.onload = () => { if (id !== buscaAtual) return ok(false); foto = img; zoom = 1; panX = panY = 0; $("zoom").value = 1; $("zoomBox").style.display = "block"; atualizar(); ok(true); };
     img.onerror = () => ok(false);
-    img.src = SERVIDOR + "/img?url=" + encodeURIComponent(src);
+    img.src = URL.createObjectURL(b);
   });
 }
 // internet do celular oscila: se a conexão cair, tenta mais 2 vezes antes de avisar
 async function buscarComRepeticao(url) {
   for (let i = 0; ; i++) {
-    try { return await fetch(url); }
+    try { return await fetch(url, { headers: { "X-Chave": chave() } }); }
     catch (e) { if (i >= 2) { const x = new Error("sem conexão"); x.semRede = true; throw x; } await new Promise(ok => setTimeout(ok, 1000 * (i + 1))); }
   }
 }
-$("status").addEventListener("click", () => { if ($("status").dataset.repetir) buscarProduto($("status").dataset.repetir); });
+$("status").addEventListener("click", () => {
+  if ($("status").dataset.repetir) buscarProduto($("status").dataset.repetir);
+  else if ($("status").dataset.robos) { mostrarAba("robos"); $("chave").focus(); }
+});
+let produtoCriar = null;  // o que o servidor achou para o link atual
 async function buscarProduto(link) {
   if (!SERVIDOR.startsWith("http")) { status("Link recebido! Preencha os preços e a foto.", "bom"); return; }
   const id = ++buscaAtual;
+  produtoCriar = null;
+  if (!chave()) { status("Para buscar foto e preço, cole a chave do app em Robôs. Você também pode preencher à mão."); $("status").dataset.robos = "1"; return; }
   status("Buscando foto e preços…");
   delete $("status").dataset.repetir;
   try {
     const r = await buscarComRepeticao(SERVIDOR + "/produto?url=" + encodeURIComponent(link));
     const j = await r.json();
     if (id !== buscaAtual) return;
+    if (r.status === 401) { status("Chave do app incorreta. Toque aqui para conferir em Robôs.", "erro"); $("status").dataset.robos = "1"; return; }
     if (!r.ok) throw new Error(j.erro || "falhou");
+    produtoCriar = { link, urlFinal: j.urlFinal, loja: j.loja };
     if (j.loja && j.loja !== "outra") { $("loja").value = j.loja; carregarCupons(); }
     if (j.nome) $("nome").value = j.nome.slice(0, 140);
     const brlCampo = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
@@ -482,10 +565,6 @@ async function buscarProduto(link) {
   }
 }
 const params = new URLSearchParams(location.search);
-if (params.has("text") || params.has("url")) {
-  aplicarCompartilhado([params.get("text"), params.get("url")].filter(Boolean).join(" "), params.get("title"));
-  history.replaceState(null, "", location.pathname);
-}
 $("colar").onclick = async () => {
   try {
     const t = await navigator.clipboard.readText();
@@ -512,7 +591,7 @@ $("zoom").addEventListener("input", e => { zoom = +e.target.value; atualizar(); 
 let arrasto = null;
 $("tela").addEventListener("pointerdown", e => {
   if (!foto) return;
-  const r = $("tela").getBoundingClientRect(), k = W / r.width;
+  const r = $("tela").getBoundingClientRect(), k = LAYOUTS[formato].W / r.width, AREA = areaFoto(LAYOUTS[formato]);
   const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
   if (x < AREA.x || x > AREA.x + AREA.w || y < AREA.y || y > AREA.y + AREA.h) return;
   arrasto = { x: e.clientX, y: e.clientY, px: panX, py: panY, k };
@@ -525,6 +604,15 @@ $("tela").addEventListener("pointermove", e => {
   desenhar();
 });
 $("tela").addEventListener("pointerup", () => { if (arrasto) { arrasto = null; atualizar(); } });
+
+$("formatos").onclick = e => {
+  const f = e.target.dataset.f; if (!f || f === formato) return;
+  formato = f; panX = panY = 0; arquivoPronto = null;
+  $("tela").width = LAYOUTS[f].W; $("tela").height = LAYOUTS[f].H;
+  $("tela").style.maxWidth = f === "story" ? "300px" : ""; $("tela").style.margin = f === "story" ? "0 auto" : "";
+  for (const b of $("formatos").children) { const on = b.dataset.f === f; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+  atualizar();
+};
 
 /* ---------- enviar ---------- */
 // Envia só o texto: o WhatsApp monta a prévia com a foto do produto a partir do link.
@@ -549,29 +637,65 @@ async function enviarMensagem(texto, arquivo) {
   navigator.clipboard?.writeText(texto).catch(() => {});
   if (arquivo && navigator.canShare && navigator.canShare({ files: [arquivo], text: texto })) {
     try { await navigator.share({ files: [arquivo], text: texto }); return "ok"; }
-    catch (e) { if (e.name === "AbortError") return "cancelou"; }
+    catch (e) { if (e.name === "AbortError") return "cancelou"; if (e.name === "NotAllowedError") return "tocar"; }
   }
   if (navigator.share && (!navigator.canShare || navigator.canShare({ text: texto }))) {
     try { await navigator.share({ text: texto }); return "ok"; }
-    catch (e) { if (e.name === "AbortError") return "cancelou"; }
+    catch (e) { if (e.name === "AbortError") return "cancelou"; if (e.name === "NotAllowedError") return "tocar"; }
   }
   location.href = "https://wa.me/?text=" + encodeURIComponent(texto);
   return "whatsapp";
 }
+const enviou = r => r === "ok" || r === "whatsapp";
+const TOCAR = "Tudo certo. Toque em Enviar mais uma vez.";
+const LIMITE_CONFERIR = 3500, VALE = 10 * 60000;
+const preparadas = new Map(), conferidos = new Map();  // conferências dos últimos 10 min
+const preparadaDe = chaveP => { const p = preparadas.get(chaveP); return p && Date.now() - p.q < VALE ? p : null; };
+// pergunta ao servidor o preço atual e o link rastreado; se falhar ou demorar, segue como antes
+async function preparar(linkProduto, preco, canal) {
+  const parar = new AbortController(), t = setTimeout(() => parar.abort(), LIMITE_CONFERIR);
+  try { return await api("/preparar", { linkProduto, preco, canal }, parar.signal); }
+  catch (e) { return {}; }
+  finally { clearTimeout(t); }
+}
+let enviando = false;  // evita toque duplo
 $("enviarTexto").onclick = async () => {
-  const texto = $("texto").value;
-  if (!$("link").value.trim()) { status("Cole o link do produto primeiro.", "erro"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-  // com foto: manda a arte; sem foto: só o texto (o WhatsApp monta a prévia do link)
-  let arte = null;
-  if (foto) arte = arquivoPronto || new File([await pngBlob()], nomeArquivo(), { type: "image/jpeg" });
-  const r = await enviarMensagem(texto, arte);
-  if (r !== "cancelou") status(arte ? "Escolha o WhatsApp e o grupo. A arte vai com o texto na legenda." : "Escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
+  if (enviando) return;
+  const link = $("link").value.trim();
+  if (!link) { status("Cole o link do produto primeiro.", "erro"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  enviando = true;
+  const rotulo = $("enviarTexto").querySelector("span");
+  try {
+    let texto = $("texto").value;
+    if ($("loja").value === "shopee" && chave() && produtoCriar?.link === link && produtoCriar.loja === "shopee" && produtoCriar.urlFinal) {
+      const k = "criar|" + link;
+      let p = preparadaDe(k);
+      if (!p) {
+        $("enviarTexto").disabled = true; rotulo.textContent = "Conferindo…";
+        const j = await preparar(produtoCriar.urlFinal, undefined, "grupo");
+        p = { q: Date.now(), link: j.link || "" }; preparadas.set(k, p);
+      }
+      // troca só o link, mantendo o que foi editado
+      if (p.link) texto = $("texto").value.split(link).join(p.link);
+    }
+    // com foto: manda a arte; sem foto: só o texto (o WhatsApp monta a prévia do link)
+    let arte = null;
+    if (foto) arte = arquivoPronto || await arteParaZap();
+    const r = await enviarMensagem(texto, arte);
+    if (r === "tocar") status(TOCAR, "bom");
+    else if (r !== "cancelou") status(arte ? "Escolha o WhatsApp e o grupo. A arte vai com o texto na legenda." : "Escolha o grupo e espere a prévia com a foto aparecer antes de enviar.", "bom");
+    if (enviou(r)) { registrarEnvio($("loja").value, "grupo"); avancarModelo(); }
+  } finally { enviando = false; $("enviarTexto").disabled = false; rotulo.textContent = "Enviar no WhatsApp"; }
 };
 $("compartilhar").onclick = async () => {
   if (!$("link").value.trim()) { status("Cole o link do produto primeiro.", "erro"); return; }
   if (!fotoArquivo) { status("Ainda não há foto do produto. Escolha uma da galeria.", "erro"); return; }
-  const r = await enviarMensagem($("texto").value, fotoArquivo);
-  if (r !== "cancelou") status("Escolha o WhatsApp e o grupo. A foto vai com o texto na legenda.", "bom");
+  if (enviando) return;
+  enviando = true;
+  const r = await enviarMensagem($("texto").value, fotoArquivo).finally(() => { enviando = false; });
+  if (r === "tocar") status(TOCAR, "bom");
+  else if (r !== "cancelou") status("Escolha o WhatsApp e o grupo. A foto vai com o texto na legenda.", "bom");
+  if (enviou(r)) { registrarEnvio($("loja").value, "grupo"); avancarModelo(); }
 };
 
 $("copiarTxt").onclick = async () => {
@@ -582,9 +706,17 @@ $("baixar").onclick = async () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(await pngBlob()); a.download = nomeArquivo(); a.click();
   status("Imagem salva na pasta Downloads.", "bom");
 };
+$("compartilharArte").onclick = async () => {
+  const f = new File([await pngBlob()], nomeArquivo(), { type: "image/jpeg" });
+  if (navigator.share && navigator.canShare?.({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); return; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  $("baixar").onclick();
+};
 $("limpar").onclick = () => {
   for (const id of ["link", "nome", "de", "por", "cupom"]) $(id).value = "";
-  buscaAtual++; foto = null; $("imgarq").value = ""; $("zoomBox").style.display = "none"; textoEditado = false;
+  buscaAtual++; foto = null; $("imgarq").value = ""; $("zoomBox").style.display = "none"; textoEditado = false; modeloCriar = null;
   status(""); atualizar(); window.scrollTo({ top: 0, behavior: "smooth" });
 };
 
@@ -596,7 +728,9 @@ $("assinatura").addEventListener("input", () => guardar("assinatura", $("assinat
 $("chamada").addEventListener("input", () => guardar("chamada", $("chamada").value));
 $("texto").addEventListener("input", () => { textoEditado = true; });
 
-$("assinatura").value = ler("assinatura");
+$("assinatura").value = (() => { try { return localStorage.getItem("assinatura") ?? "@dicasdathay.ofertas"; } catch (e) { return "@dicasdathay.ofertas"; } })();
+$("modelo").value = ler("modeloFixo");
+$("modelo").onchange = () => { guardar("modeloFixo", $("modelo").value); modeloCriar = null; textoEditado = false; atualizar(); };
 carregarCupons();
 if (ler("chamada")) $("chamada").value = ler("chamada");
 
@@ -611,24 +745,26 @@ function mostrarInstalar() { $("instalar").hidden = !pedidoInstalar || $("telaRo
 /* ================= FILA DE OFERTAS (versão 2) ================= */
 let filaAtual = [];
 const chave = () => $("chave").value.trim();
-async function api(caminho, corpo) {
+async function api(caminho, corpo, sinal) {
   const r = await fetch(SERVIDOR + caminho, {
+    signal: sinal,
     method: corpo === undefined ? "GET" : "POST",
     headers: { "X-Chave": chave(), "Content-Type": "application/json" },
     body: corpo === undefined ? undefined : JSON.stringify(corpo),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.erro || "erro " + r.status);
+  if (!r.ok) throw Object.assign(new Error(j.erro || "erro " + r.status), { status: r.status });
   return j;
 }
 function cabecalho() {
   const n = filaAtual.length, fila = !$("telaFila").hidden, criar = !$("telaCriar").hidden;
+  if (!$("telaResultados").hidden) { $("titulo").textContent = "Resultados"; $("subtitulo").textContent = "O que você compartilhou e ganhou"; return; }
   $("titulo").textContent = fila ? "Fila de ofertas" : criar ? "Criar oferta" : "Robôs";
   $("subtitulo").textContent = fila ? (n ? `${n} ${n === 1 ? "pronta" : "prontas"} para enviar` : "Nada para enviar agora") : criar ? "Três passos e está pronta" : "Eles buscam as ofertas por você";
 }
 function mostrarAba(qual) {
-  if (!["fila", "criar", "robos"].includes(qual)) qual = "fila";
-  for (const [q, t, b] of [["fila", "telaFila", "abaFila"], ["criar", "telaCriar", "abaCriar"], ["robos", "telaRobos", "abaRobos"]]) {
+  if (!["fila", "criar", "robos", "resultados"].includes(qual)) qual = "fila";
+  for (const [q, t, b] of [["fila", "telaFila", "abaFila"], ["criar", "telaCriar", "abaCriar"], ["robos", "telaRobos", "abaRobos"], ["resultados", "telaResultados", "abaResultados"]]) {
     const on = q === qual; $(t).hidden = !on; $(b).classList.toggle("ativa", on);
     if (on) $(b).setAttribute("aria-current", "page"); else $(b).removeAttribute("aria-current");
   }
@@ -636,14 +772,18 @@ function mostrarAba(qual) {
   document.querySelector(".rodape").hidden = !criar; document.body.classList.toggle("criando", criar);
   $("buscarAgora").hidden = qual !== "fila"; $("limpar").hidden = !criar; $("aviso").hidden = true;
   mostrarInstalar(); cabecalho(); guardar("aba", qual); window.scrollTo(0, 0);
-  if (!criar) carregarFila();
+  if (qual === "resultados") carregarResultados();
+  else if (!criar) carregarFila();
 }
 $("abaFila").onclick = () => mostrarAba("fila");
 $("abaCriar").onclick = () => mostrarAba("criar");
+$("abaResultados").onclick = () => mostrarAba("resultados");
 $("abaRobos").onclick = $("avisoChave").onclick = () => mostrarAba("robos");
 
 function statusFila(t, tipo = "") {
   for (const [s, c] of [["statusFila", "boxFila"], ["statusRobos", "boxRobos"]]) { $(s).textContent = t; $(c).className = "estado " + tipo; }
+  // tela rolada: mostra também no balão, senão o aviso passa despercebido
+  if (tipo && !$("telaFila").hidden && $("boxFila").getBoundingClientRect().bottom < 90) { $("aviso").textContent = t; $("aviso").hidden = false; clearTimeout(status.t); status.t = setTimeout(() => { $("aviso").hidden = true; }, 5000); }
 }
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const quandoTxt = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dia(s)`; };
@@ -653,8 +793,7 @@ function baixarFotosFila() {
   for (const o of filaAtual) {
     if (!o.imagem || fotosFila.has(o.id)) continue;
     fotosFila.set(o.id, null);
-    fetch(SERVIDOR + "/img?url=" + encodeURIComponent(o.imagem)).then(r => r.ok ? r.blob() : null)
-      .then(b => {
+    baixarImg(o.imagem).then(b => {
         if (!b) return;
         fotosFila.set(o.id, new File([b], "produto.jpg", { type: b.type || "image/jpeg" }));
         if (o.semPreco) { prepararArte(o); return; }
@@ -666,25 +805,52 @@ function baixarFotosFila() {
 }
 const SACOLA = `<svg aria-hidden="true" width="140" height="150" viewBox="0 0 150 160"><path d="M48 52V42a27 27 0 0 1 54 0v10" fill="none" stroke="#6d28d9" stroke-width="11"/><path d="M22 50h106l11 88a14 14 0 0 1-14 16H25a14 14 0 0 1-14-16z" fill="#ffc93c"/><path d="M75 132c-44-29-25-63 0-41 25-22 44 12 0 41z" fill="#e5484d"/></svg>`;
 let destaque = null;  // oferta que aparece grande no topo
+const filtro = { loja: "", nicho: "", ordem: "novas" };  // só enquanto o app está aberto
+const nichoDe = p => Object.keys(BUSCAS).find(k => BUSCAS[k].includes(p)) || p || "";
+function desenharFiltros() {
+  const poucas = filaAtual.length < 2;
+  if (poucas) { filtro.loja = filtro.nicho = ""; filtro.ordem = "novas"; }
+  $("filtros").hidden = poucas;
+  const opcoes = (id, todos, valores, nome, atual) => {
+    $(id).innerHTML = `<option value="">${todos}</option>` + [...new Set([...valores, atual].filter(Boolean))].map(v => `<option value="${esc(v)}">${esc(nome(v))}</option>`).join("");
+    $(id).value = atual;
+  };
+  opcoes("fLoja", "Lojas", filaAtual.map(o => o.loja), v => NOMES[v] || v, filtro.loja);
+  opcoes("fNicho", "Nichos", filaAtual.map(o => nichoDe(o.palavra)), v => v[0].toUpperCase() + v.slice(1), filtro.nicho);
+  $("fOrdem").value = filtro.ordem;
+}
+function ofertasVisiveis() {
+  const l = filaAtual.filter(o => (!filtro.loja || o.loja === filtro.loja) && (!filtro.nicho || nichoDe(o.palavra) === filtro.nicho));
+  if (filtro.ordem === "desconto") l.sort((a, b) => (b.desconto || 0) - (a.desconto || 0));
+  return l;
+}
+for (const [id, k] of [["fLoja", "loja"], ["fNicho", "nicho"], ["fOrdem", "ordem"]]) $(id).onchange = () => { filtro[k] = $(id).value; destaque = null; desenharFila(); };
 function desenharFila() {
   baixarFotosFila();
   const n = filaAtual.length;
   $("qtdFila").hidden = !n; $("qtdFila").textContent = n; cabecalho();
+  desenharFiltros();
   if (!n) {
     $("listaFila").innerHTML = `<div class="vazio">${SACOLA}<h2>Sua fila está vazia</h2><p>Busque agora nas lojas ou cole um link que você já tem.</p>
       <button class="principal irBuscar">Buscar ofertas agora</button><button class="irCriar">Criar com um link</button></div>`;
     return;
   }
-  const o = filaAtual.find(x => x.id === destaque) || filaAtual[0], resto = filaAtual.filter(x => x !== o);
-  const tags = [NOMES[o.loja], o.palavra && o.palavra[0].toUpperCase() + o.palavra.slice(1), o.nota && "Nota " + String(o.nota).replace(".", ","), o.vendas && o.vendas.toLocaleString("pt-BR") + " vendidos", quandoTxt(o.criada)].filter(Boolean);
   const semLink = filaAtual.filter(x => x.loja === "mercadolivre" && !x.link);
-  $("listaFila").innerHTML = `${semLink.length > 1 || (semLink.length && lerJ("loteML").ids) ? `
+  const topo = `${cartaoFalta()}${semLink.length > 1 || (semLink.length && lerJ("loteML").ids) ? `
     <div class="card" id="loteML"><h2>Links do Mercado Livre de uma vez</h2>
       <p class="dica" style="margin-bottom:12px">Copie os produtos, cole no gerador do Mercado Livre e traga os links prontos.</p>
       <button class="loteCopiar">1. Copiar ${Math.min(semLink.length, MAX_LOTE)} produto${semLink.length > 1 ? "s" : ""}</button>
       <button class="loteAbrir" style="margin:10px 0">2. Abrir o gerador</button>
       <button class="loteColar principal">3. Colar os links prontos</button>
-      <textarea id="loteTexto" rows="3" aria-label="Links prontos" placeholder="Se preferir, cole os links aqui" style="margin-top:10px;min-height:0;height:72px"></textarea></div>` : ""}
+      <textarea id="loteTexto" rows="3" aria-label="Links prontos" placeholder="Se preferir, cole os links aqui" style="margin-top:10px;min-height:0;height:72px"></textarea></div>` : ""}`;
+  const visiveis = ofertasVisiveis();
+  if (!visiveis.length) {
+    $("listaFila").innerHTML = `${topo}<div class="vazio"><h2>Nenhuma oferta com esse filtro</h2><p>Há outras ofertas na fila.</p><button class="limparFiltros principal">Limpar filtros</button></div>`;
+    return;
+  }
+  const o = visiveis.find(x => x.id === destaque) || visiveis[0], resto = visiveis.filter(x => x !== o);
+  const tags = [NOMES[o.loja], o.palavra && o.palavra[0].toUpperCase() + o.palavra.slice(1), o.nota && "Nota " + String(o.nota).replace(".", ","), o.vendas && o.vendas.toLocaleString("pt-BR") + " vendidos", quandoTxt(o.criada)].filter(Boolean);
+  $("listaFila").innerHTML = `${topo}
     <article class="card destaque" data-id="${esc(o.id)}">
       <img class="fotoGrande" src="${esc(o.imagem)}" alt="" referrerpolicy="no-referrer">
       <div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
@@ -692,12 +858,12 @@ function desenharFila() {
       <div class="precos"><b id="precoCard">${o.preco ? brl(o.preco) : "Falta o preço"}</b>${o.precoOriginal && !o.semPreco ? `<s>${brl(o.precoOriginal)}</s>` : ""}${o.desconto || o.semPreco ? `<span class="selo" id="seloCard" ${o.desconto ? "" : "hidden"}>${Math.round(o.desconto)}% off</span>` : ""}</div>
       ${o.link && o.semPreco ? `<div class="linha" style="margin-bottom:14px"><div><label for="porFila">Preço (R$)</label><input id="porFila" inputmode="decimal" placeholder="Ex.: 89,90" value="${campoPreco(o.preco)}"></div>
         <div><label for="deFila">Antes (opcional)</label><input id="deFila" inputmode="decimal" placeholder="Ex.: 129,90" value="${campoPreco(o.precoOriginal)}"></div></div>` : ""}
-      ${o.link ? `<button class="enviar zap">${o.semPreco ? "Compartilhar" : "Enviar no WhatsApp"}</button>
-      <div class="acoes"><button class="editar">Editar</button><button class="descartar">Descartar</button></div>`
+      ${o.link ? botoesEnvio(o)
       : `<p class="dica">${o.preco ? "" : "Veja se o preço está bom. "}Abra o produto, gere o seu link de afiliado, copie e volte aqui para colar.</p>
       <div class="acoes"><button class="abrirML">1. Abrir</button><button class="colarLink principal">2. Colar link</button></div>
       <div style="margin:12px 0"><label for="linkFila">Link de afiliado</label><input id="linkFila" type="url" inputmode="url" autocomplete="off" placeholder="Toque e segure para colar"></div>
       <div class="acoes"><button class="descartar">Descartar</button></div>`}
+      ${o.loja === "mercadolivre" ? `<button class="recusado" style="margin-top:10px">Recusado pelo Mercado Livre</button>` : ""}
     </article>
     ${resto.length ? `<h2 class="titulo">Depois desta</h2>` : ""}${resto.map(x => `
     <button class="linhaOferta" data-id="${esc(x.id)}"><img src="${esc(x.imagem)}" alt="" loading="lazy" referrerpolicy="no-referrer">
@@ -707,7 +873,7 @@ function desenharFila() {
 /* opções prontas; se o servidor mandar outro valor, ele entra na lista */
 const OPCOES = {
   cfgIni: [...Array(24).keys()], cfgFim: [...Array(24).keys()].map(h => h + 1),
-  cfgDesconto: [0, 10, 20, 30, 40, 50, 60, 70], cfgNota: [0, 4, 4.5, 4.7, 4.8], cfgPor: [1, 2, 3, 5, 10],
+  cfgDesconto: [2, 10, 20, 30, 40, 50, 60, 70], cfgNota: [0, 4, 4.5, 4.7, 4.8], cfgPor: [1, 2, 3, 5, 10],
 };
 const rotulo = (id, v) => id === "cfgIni" || id === "cfgFim" ? v + "h" : id === "cfgDesconto" ? v + "%" : id === "cfgNota" ? (v ? String(v).replace(".", ",") : "Todas") : String(v);
 function por(id, v) {
@@ -735,13 +901,20 @@ async function carregarFila() {
   statusFila("Carregando…");
   try {
     const j = await api("/fila?v=2");
-    const feitas = lerJ("feitas"), links = lerJ("linksML"), precos = lerJ("precosML");
-    filaAtual = (j.fila || []).filter(o => !feitas[o.id]).map(o => ({ ...o, link: o.link || links[o.id]?.v || "", ...(o.semPreco ? precos[o.id]?.v : null) }));
+    const feitas = lerJ("feitas"), recusados = recusadosML(), links = lerJ("linksML"), precos = lerJ("precosML");
+    filaAtual = (j.fila || []).filter(o => !feitas[o.id] && !recusados[o.id]).map(o => ({ ...o, link: o.link || links[o.id]?.v || "", ...(o.semPreco ? precos[o.id]?.v : null) }));
+    filaAtual.forEach(aplicarConferido);
+    const ruins = filaAtual.filter(ofertaRuim).map(o => o.id);
+    filaAtual = filaAtual.filter(o => !ruins.includes(o.id)); descartarRuins(ruins);
     const c = j.config;
+    if (c.palavras.some(p => BUSCAS[p])) {  // troca as buscas antigas no servidor
+      const novas = expandirNichos(agruparNichos(c.palavras));
+      try { await api("/config", { ...c, palavras: novas }); c.palavras = novas; } catch (e) {}
+    }
     $("avisoChave").hidden = true; cfgLida = true;
     if (!cfgMexida) {
-      nichos = c.palavras; desenharNichos(); desenharRobos(c.robos, j.robos); $("cfgAtivo").checked = c.ativo;
-      por("cfgIni", c.horaInicio); por("cfgFim", c.horaFim); por("cfgDesconto", c.descontoMin); por("cfgNota", c.notaMin); por("cfgPor", c.porPalavra);
+      nichos = agruparNichos(c.palavras); desenharNichos(); desenharRobos(c.robos, j.robos); $("cfgAtivo").checked = c.ativo;
+      por("cfgIni", c.horaInicio); por("cfgFim", c.horaFim); por("cfgDesconto", Math.max(2, c.descontoMin)); por("cfgNota", c.notaMin); por("cfgPor", c.porPalavra);
     }
     const rs = Object.entries(j.robos), erros = rs.filter(([l, r]) => r.ligada && c.robos[l].ativo && r.erro);
     if (!rs.some(([, r]) => r.ligada)) statusFila("Nenhuma loja conectada ainda. Os robôs só começam depois disso.", "erro");
@@ -763,16 +936,80 @@ $("buscarAgora").onclick = buscarAgora;
 $("salvarCfg").onclick = async () => {
   guardar("chave", chave());
   try {
-    await api("/config", { palavras: nichos, robos: lerRobosTela(), horaInicio: $("cfgIni").value, horaFim: $("cfgFim").value, descontoMin: $("cfgDesconto").value,
+    await api("/config", { palavras: expandirNichos(nichos), robos: lerRobosTela(), horaInicio: $("cfgIni").value, horaFim: $("cfgFim").value, descontoMin: $("cfgDesconto").value,
                            notaMin: String($("cfgNota").value).replace(",", "."), porPalavra: $("cfgPor").value, ativo: $("cfgAtivo").checked });
     cfgMexida = false; await carregarFila(); statusFila("Configuração salva!", "bom");
   } catch (e) { statusFila("Não salvou: " + e.message, "erro"); }
 };
-$("chave").addEventListener("change", () => { guardar("chave", chave()); carregarFila(); });
+$("chave").addEventListener("change", () => {
+  guardar("chave", chave());
+  for (const [id, f] of fotosFila) if (!f) fotosFila.delete(id);  // tenta as fotos de novo
+  carregarFila();
+});
+
+/* ---------- resultados ---------- */
+function registrarEnvio(loja, canal) {
+  let l; try { l = JSON.parse(ler("envios")) || []; } catch (e) { l = []; }
+  l = l.filter(x => Date.now() - x.q < 8 * 864e5); l.push({ q: Date.now(), l: loja, c: canal });
+  guardar("envios", JSON.stringify(l));
+}
+const linhaRes = (nome, valor) => `<div class="linha" style="justify-content:space-between;margin-top:6px"><span>${esc(nome)}</span><b style="text-align:right">${valor}</b></div>`;
+function desenharEnvios() {
+  let l; try { l = JSON.parse(ler("envios")) || []; } catch (e) { l = []; }
+  const dia = atras => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - atras); return d.getTime(); };
+  $("resEnvios").innerHTML = [["Hoje", dia(0)], ["Últimos 7 dias", dia(6)]].map(([nome, desde]) => {
+    const no = l.filter(x => x.q >= desde), lojas = {};
+    for (const x of no) lojas[x.l] = (lojas[x.l] || 0) + 1;
+    return `<div class="rotulo">${nome}: ${no.length}</div>${Object.entries(lojas).map(([k, v]) => linhaRes(NOMES[k] || "Outra", v)).join("")}`;
+  }).join("");
+}
+let pedidoRes = 0;
+async function carregarResultados() {
+  desenharEnvios();
+  const id = ++pedidoRes, caixa = $("resComissoes"), dica = t => `<p class="dica">${esc(t)}</p>`;
+  if (!chave()) { caixa.innerHTML = dica("Para ver as comissões, cole a chave do app em Robôs."); return; }
+  caixa.innerHTML = dica("Carregando…");
+  try {
+    const j = await api("/resultados");
+    if (id !== pedidoRes) return;
+    const periodo = (nome, d) => `<div class="rotulo">${nome}: ${brl(d.total)}</div>${linhaRes("Pendente", brl(d.pendente))}${linhaRes("Concluída", brl(d.concluida))}`;
+    caixa.innerHTML = periodo("Últimos 7 dias", j.dias7) + periodo("Últimos 30 dias", j.dias30)
+      + `<div class="rotulo">Por canal (30 dias)</div>` + [["grupo", "Grupo"], ["instagram", "Instagram"], ["video", "Vídeo"], ["outros", "Outros"]].map(([k, n]) => linhaRes(n, brl(j.canais[k]))).join("")
+      + dica(`Valores estimados. Atualizado em ${new Date(j.atualizado).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}.`)
+      + (j.parcial ? dica("Há mais vendas do que cabe na consulta: os totais estão incompletos.") : "")
+      + (j.semDetalhe ? dica("A Shopee não informou a situação nem o canal: tudo aparece como pendente, em Outros.") : "")
+      + (j.aviso ? dica(j.aviso) : "");
+  } catch (e) {
+    if (id !== pedidoRes) return;
+    caixa.innerHTML = dica(e.status === 404 ? "Disponível depois de atualizar o servidor" : "Não deu para carregar: " + e.message);
+  }
+}
 
 /* nichos e robôs */
 const NOMES = { shopee: "Shopee", amazon: "Amazon", mercadolivre: "Mercado Livre" };
-const SUGESTOES = ["casa", "beleza", "moda", "tecnologia", "cozinha", "pet", "bebê", "esporte", "brinquedos"];
+// cada nicho vira buscas por produtos de verdade: buscar só "tecnologia" trazia livros com essa palavra no título
+const BUSCAS = {
+  casa: ["jogo de cama", "aspirador de pó", "toalha de banho", "luminária led"],
+  beleza: ["perfume feminino", "protetor solar facial", "secador de cabelo", "base líquida"],
+  moda: ["tênis feminino", "bolsa feminina", "relógio feminino", "mochila"],
+  tecnologia: ["fone bluetooth", "smartwatch", "caixa de som bluetooth", "carregador turbo"],
+  cozinha: ["air fryer", "jogo de panelas", "garrafa térmica", "liquidificador"],
+  pet: ["ração cachorro", "cama pet", "areia para gatos", "brinquedo para cachorro"],
+  "bebê": ["fralda descartável", "mamadeira", "carrinho de bebê", "lenço umedecido"],
+  esporte: ["whey protein", "creatina", "halteres", "tênis corrida"],
+  brinquedos: ["boneca", "blocos de montar", "carrinho controle remoto", "quebra-cabeça"],
+};
+const SUGESTOES = Object.keys(BUSCAS);
+const expandirNichos = l => [...new Set([...[0, 1, 2, 3].flatMap(i => l.map(n => BUSCAS[n]?.[i])), ...l.filter(n => !BUSCAS[n])].filter(Boolean))];
+const agruparNichos = l => [...SUGESTOES.filter(n => l.includes(n) || BUSCAS[n].some(b => l.includes(b))), ...l.filter(p => !BUSCAS[p] && !SUGESTOES.some(n => BUSCAS[n].includes(p)))];
+// oferta do Mercado Livre achada pela busca antiga, ou livro: quase sempre recusada pelo programa de afiliados
+const ofertaRuim = o => o.loja === "mercadolivre" && !o.link && (!!BUSCAS[o.palavra] || /^\s*livro\b/i.test(o.nome || ""));
+let limpando = false;
+async function descartarRuins(ids) {
+  if (limpando || !ids.length) return; limpando = true;
+  await tirarVarias(ids);
+  limpando = false;
+}
 let nichos = [];
 function desenharNichos() {
   $("cfgNichos").innerHTML = [...new Set([...SUGESTOES, ...nichos])].map(n => `<button type="button" aria-pressed="${nichos.includes(n)}" class="${nichos.includes(n) ? "on" : ""}" data-n="${esc(n)}">${esc(n)}</button>`).join("");
@@ -806,6 +1043,7 @@ async function colarLinkML(o) {
 }
 function usarLinkML(o, texto) {
   const l = linkDoTexto(texto);
+  if (!l && RECUSA.test(texto || "")) { recusarML([o.id]); statusFila("Produto recusado pelo Mercado Livre. Saiu da fila e não volta.", "bom"); return; }
   if (!l) { statusFila("Nenhum link copiado. Toque em Abrir, gere o link de afiliado e copie.", "erro"); return; }
   if (!linkAfiliadoML(l)) { statusFila("Esse é um link comum, sem a sua comissão. Copie o link gerado em Afiliados (começa com meli.la).", "erro"); return; }
   if (linkJaUsado(o, l)) { statusFila("Esse link já foi usado em outra oferta. Gere o link deste produto.", "erro"); return; }
@@ -813,11 +1051,28 @@ function usarLinkML(o, texto) {
   if (o.semPreco) { completarPreco(o, l, texto); return; }
   o.link = l; anotar("linksML", o.id, l); desenharFila(); statusFila("Link colado! Agora toque em Enviar no WhatsApp.", "bom");
 }
+/* produtos que o programa de afiliados recusou: saem da fila e não voltam por 60 dias neste aparelho */
+const RECUSA = /n[ãa]o\s+(cumpre|atende)|requisitos\s+do\s+programa/i;
+function recusadosML() { const m = lerJ("recusadosML"); for (const x in m) if (Date.now() - m[x] > 5184e6) delete m[x]; return m; }
+async function recusarML(ids) {
+  const m = recusadosML(); for (const id of ids) m[id] = Date.now();
+  guardar("recusadosML", JSON.stringify(m)); guardar("faltaML", "{}");
+  await tirarVarias(ids.filter(id => filaAtual.some(o => o.id === id)));
+}
+const faltaML = () => (lerJ("faltaML").ids || []).map(id => filaAtual.find(o => o.id === id && !o.link)).filter(Boolean);
+function cartaoFalta() {
+  const l = faltaML(); if (!l.length) return "";
+  return `<div class="card" id="faltaML"><h2>${l.length === 1 ? "1 produto ficou" : l.length + " produtos ficaram"} sem link</h2>
+    <p class="dica">Se o Mercado Livre avisou que não cumprem os requisitos do programa, tire da fila. Eles não voltam mais.</p>
+    <ul class="dica" style="padding-left:20px;margin:10px 0">${l.map(o => `<li>${esc(o.nome)}</li>`).join("")}</ul>
+    <button class="faltaTirar principal">Foram recusados, tirar da fila</button>
+    <button class="faltaManter" style="margin-top:10px">Manter na fila</button></div>`;
+}
 /* links em lote: a pessoa gera todos de uma vez no gerador oficial e o app distribui nas ofertas */
 const MAX_LOTE = 10;
 function copiarLote() {
   const l = filaAtual.filter(x => x.loja === "mercadolivre" && !x.link).slice(0, MAX_LOTE);
-  guardar("loteML", JSON.stringify({ ids: l.map(o => o.id) }));
+  guardar("loteML", JSON.stringify({ ids: l.map(o => o.id) })); guardar("faltaML", "{}");
   navigator.clipboard.writeText(l.map(o => o.linkProduto).join("\n"))
     .then(() => statusFila(`${l.length} produtos copiados! Agora toque em Abrir o gerador e cole lá.`, "bom"))
     .catch(() => statusFila("O celular não deixou copiar. Tente de novo.", "erro"));
@@ -827,9 +1082,14 @@ async function usarLote(texto) {
   if (loteRodando) return;
   const todos = [...new Set(((texto || "").match(/https?:\/\/[^\s"'<>]+/g) || []).map(linkDoTexto))];
   const usados = new Set(Object.values(lerJ("linksML")).map(x => x.v)), links = todos.filter(l => linkAfiliadoML(l) && !usados.has(l)).slice(0, 30);
+  // o gerador devolve uma linha por produto, na ordem: link ou aviso de recusa
+  const linhas = (texto || "").split(/\n/).filter(x => /https?:/.test(x) || RECUSA.test(x)), lote = lerJ("loteML").ids || [];
+  const porLinha = linhas.length === lote.length, negados = porLinha ? lote.filter((_, i) => !/https?:/.test(linhas[i])) : [];
+  if (!links.length && negados.length && negados.length === lote.length) { guardar("loteML", "{}"); await recusarML(negados); statusFila(`O Mercado Livre recusou os ${negados.length} produtos. Já saíram da fila.`, "erro"); return; }
+  if (!links.length && RECUSA.test(texto || "") && (lerJ("loteML").ids || []).length) { guardar("faltaML", ler("loteML")); desenharFila(); statusFila("O Mercado Livre recusou produtos. Confira a lista abaixo.", "erro"); return; }
   if (!links.length) { statusFila(todos.length ? "Esses links são comuns ou já foram usados. Copie os links prontos do gerador." : "Nenhum link copiado. Copie os links prontos no gerador.", "erro"); return; }
   const ids = lerJ("loteML").ids || [], livres = new Set(filaAtual.filter(x => x.loja === "mercadolivre" && !x.link).map(x => x.id));
-  let ok = 0, semPreco = 0; const perdidos = [];
+  let ok = 0, semPreco = 0; const perdidos = [], semDesc = [];
   loteRodando = true;
   try {
     for (let i = 0; i < links.length; i++) {
@@ -838,17 +1098,22 @@ async function usarLote(texto) {
       try { const r = await buscarComRepeticao(SERVIDOR + "/produto?url=" + encodeURIComponent(links[i])); if (r.ok) j = await r.json(); } catch (e) {}
       // o código do produto no link diz de qual oferta ele é; sem o código, vale a ordem em que foi copiado
       const codigo = j && (j.catalogo || (String(j.urlFinal || "").match(/\/p\/(MLB\d+)/) || [])[1]);
-      const id = codigo ? "ml-" + codigo : links.length === ids.length ? ids[i] : "";
+      const id = codigo ? "ml-" + codigo : porLinha ? ids[linhas.findIndex(x => linkDoTexto(x) === links[i])] : links.length === ids.length ? ids[i] : "";
       const o = livres.has(id) && filaAtual.find(x => x.id === id);
       if (!o) { perdidos.push(links[i]); continue; }
-      livres.delete(id); o.link = links[i]; anotar("linksML", o.id, links[i]); ok++;
+      livres.delete(id);
+      if (o.semPreco && !o.preco && semDescontoML(j)) { semDesc.push(o.id); continue; }
+      o.link = links[i]; anotar("linksML", o.id, links[i]); ok++;
       if (o.semPreco) { aplicarProduto(o, j); if (!o.preco) semPreco++; }
     }
   } finally { loteRodando = false; }
-  if (ok) guardar("loteML", "{}");
+  const falta = (ok || semDesc.length) && !perdidos.length ? ids.filter(id => livres.has(id) && !negados.includes(id)) : [];
+  const fora = negados.filter(id => livres.has(id)); if (fora.length) await recusarML(fora);
+  if (ok || semDesc.length) { guardar("loteML", "{}"); guardar("faltaML", JSON.stringify({ ids: falta })); }
+  await tirarVarias(semDesc);
   filaAtual.sort((a, b) => !!(b.link && b.preco) - !!(a.link && a.preco)); destaque = null;  // as prontas primeiro
   desenharFila(); window.scrollTo({ top: 0, behavior: "smooth" });
-  statusFila(`${ok} oferta(s) com link.` + (semPreco ? ` ${semPreco} sem preço: digite antes de compartilhar.` : "") + (perdidos.length ? ` ${perdidos.length} link(s) não bateram com a fila; cole um por um.` : ""), ok ? "bom" : "erro");
+  statusFila(`${ok} oferta(s) com link.` + (semPreco ? ` ${semPreco} sem preço: digite antes de compartilhar.` : "") + (fora.length ? ` ${fora.length} recusado(s) pelo Mercado Livre saíram da fila.` : "") + (falta.length ? ` ${falta.length} ficou(aram) sem link: confira abaixo.` : "") + (perdidos.length ? ` ${perdidos.length} link(s) não bateram com a fila; cole um por um.` : "") + (semDesc.length ? ` ${semDesc.length} sem desconto saíram da fila.` : ""), ok || semDesc.length ? "bom" : "erro");
 }
 // voltou do Mercado Livre com o link copiado: preenche sozinho, se o celular já tiver permitido ler o que foi copiado
 let abertaML = null;
@@ -889,6 +1154,11 @@ async function prepararArte(o) {
   const f = await arteDaOferta(o, img);
   if (f && o.preco === preco && o.precoOriginal === de) artesFila.set(o.id, f);  // ignora a arte de um preço que já mudou
 }
+// Mercado Livre: tem preço, mas o desconto é menor que 2%
+function semDescontoML(j) {
+  if (!j || !(j.preco > 0)) return false;
+  return !(j.precoOriginal > j.preco) || Math.round((1 - j.preco / j.precoOriginal) * 100) < 2;
+}
 // vale o produto do link: é ele que o cliente vai abrir
 function aplicarProduto(o, j, lido = null) {
   if (!j) return;
@@ -903,7 +1173,11 @@ async function completarPreco(o, link, texto) {
   desenharFila(); statusFila("Link colado! Buscando nome, foto e preço…");
   try {
     const r = await buscarComRepeticao(SERVIDOR + "/produto?url=" + encodeURIComponent(link)), j = await r.json();
-    if (r.ok) aplicarProduto(o, j, lido);
+    if (r.ok) {
+      const digitou = o.preco && o.preco !== lido;
+      if (!digitou && semDescontoML(j)) { await tirarDaFila(o.id, "descartar"); statusFila("Este produto está sem desconto no Mercado Livre. Saiu da fila.", "bom"); return; }
+      aplicarProduto(o, j, lido);
+    }
   } catch (e) {}
   const digitando = document.activeElement?.id === "porFila" || document.activeElement?.id === "deFila";
   if (!digitando) desenharFila();
@@ -917,8 +1191,98 @@ $("listaFila").addEventListener("input", e => {
   $("seloCard").hidden = !o.desconto; $("seloCard").textContent = o.desconto + "% off";
 });
 
+/* ---------- envio com conferência (Shopee) ---------- */
+const CANAIS = { grupo: "Grupo", instagram: "Instagram", video: "Vídeo" };
+let canalSel = { id: null, c: "grupo" };
+const canalDe = o => o.loja === "shopee" && canalSel.id === o.id ? canalSel.c : "grupo";
+function aplicarConferido(o) {
+  const c = conferidos.get(o.id);
+  if (c && Date.now() - c.q < VALE) { o.preco = c.preco; o.precoOriginal = c.precoOriginal; o.desconto = c.desconto; }
+}
+async function artePara(o, fmt) {
+  const b = fotosFila.get(o.id); if (!b) return null;
+  const img = new Image(); img.src = URL.createObjectURL(b);
+  try { await img.decode(); return await arteDaOferta(o, img, fmt); } catch (e) { return null; }
+}
+// confere uma vez e guarda: o toque seguinte usa isto sem rede
+async function conferir(o, canal) {
+  const k = o.id + "|" + canal;
+  let p = preparadaDe(k);
+  if (p) return { p, nova: false };
+  const j = await preparar(o.linkProduto || o.link, o.preco, canal), antes = o.preco;
+  p = { q: Date.now(), link: j.link || "", acabou: j.situacao === "acabou" };
+  const mudou = j.situacao === "mudou" && j.preco > 0;
+  if (mudou) {
+    conferidos.set(o.id, { q: p.q, preco: j.preco, precoOriginal: j.precoOriginal, desconto: j.desconto });
+    aplicarConferido(o);
+    artesFila.delete(o.id);
+    const arte = await artePara(o, "atual"); if (arte) artesFila.set(o.id, arte);
+    // as outras conferências deste produto ficaram velhas
+    for (const c in CANAIS) preparadas.delete(o.id + "|" + c);
+  }
+  if (canal === "instagram") p.arte = await artePara(o, "story");
+  preparadas.set(k, p);
+  return { p, nova: true, mudou: mudou && { de: antes, para: j.preco } };
+}
+async function enviarDaFila(o, mesmoAssim = false) {
+  if (enviando) return;
+  enviando = true;
+  try {
+    const canal = canalDe(o);
+    let p = null;
+    if (o.loja === "shopee") {
+      p = preparadaDe(o.id + "|" + canal);
+      if (!p) {
+        desenharFila();
+        const r = await conferir(o, canal);
+        p = r.p;
+        if (!filaAtual.some(x => x.id === o.id)) return;
+        o = filaAtual.find(x => x.id === o.id); aplicarConferido(o); destaque = o.id;
+        if (r.mudou) { statusFila(`O preço mudou de ${brl(r.mudou.de)} para ${brl(r.mudou.para)}. Confira e toque em Enviar de novo.`, "erro"); return; }
+      }
+      if (p.acabou && !mesmoAssim) { statusFila("Não está mais disponível na Shopee", "erro"); return; }
+    }
+    const texto = textoOferta({ ...ofertaPara(o), link: p?.link || o.link }, ler("cupons-" + o.loja));
+    const arte = canal === "instagram" && p?.arte ? p.arte : artesFila.get(o.id) || fotosFila.get(o.id);
+    const r = await enviarMensagem(texto, arte);
+    if (r === "tocar") { statusFila(TOCAR, "bom"); return; }
+    if (!enviou(r)) return;
+    registrarEnvio(o.loja, canal); avancarModelo(); canalSel = { id: null, c: "grupo" };
+    if (canal === "grupo") await tirarDaFila(o.id, "enviada");
+    else statusFila("Compartilhado! A oferta continua na fila.", "bom");
+  } finally { enviando = false; desenharFila(); }
+}
+async function copiarLinkFila(o) {
+  const canal = canalDe(o);
+  statusFila("Conferindo…");
+  const { p, mudou } = await conferir(o, canal);
+  desenharFila();
+  try {
+    await navigator.clipboard.writeText(p.link || o.link);
+    statusFila(mudou ? `Link copiado. O preço mudou de ${brl(mudou.de)} para ${brl(mudou.para)}.` : p.acabou ? "Link copiado, mas o produto não está mais disponível na Shopee." : "Link copiado!", p.acabou || mudou ? "erro" : "bom");
+  } catch (e) { statusFila("Não deu para copiar. Toque em Copiar link de novo.", "erro"); }
+}
+function botoesEnvio(o) {
+  const canal = canalDe(o), acabou = o.loja === "shopee" && preparadaDe(o.id + "|" + canal)?.acabou;
+  const chips = o.loja === "shopee" ? `<div class="rotulo">Onde vai postar?</div><div class="chips" style="margin-bottom:12px">${Object.entries(CANAIS).map(([v, n]) => `<button type="button" data-canal="${v}" class="${v === canal ? "on" : ""}" aria-pressed="${v === canal}">${n}</button>`).join("")}</div>` : "";
+  if (acabou) return `${chips}<p class="dica">Não está mais disponível na Shopee</p><div class="acoes"><button class="descartar">Descartar</button><button class="enviarMesmo">Enviar mesmo assim</button></div>`;
+  return `${chips}<button class="enviar zap" ${enviando ? "disabled" : ""}>${enviando ? "Conferindo…" : o.semPreco || canal !== "grupo" ? "Compartilhar" : "Enviar no WhatsApp"}</button>
+      ${canal !== "grupo" ? `<button class="copiarLink" style="margin-top:10px">Copiar link</button>` : ""}
+      <div class="acoes"><button class="editar">Editar</button><button class="descartar">Descartar</button></div>`;
+}
+
 function ofertaPara(o) {
   return { nome: o.nome, de: o.precoOriginal, por: o.preco, cupom: "", link: o.link, loja: o.loja };
+}
+// várias de uma vez: uma gravação só no servidor
+async function tirarVarias(ids) {
+  if (!ids.length) return;
+  for (const id of ids) anotar("feitas", id, 1);
+  filaAtual = filaAtual.filter(o => !ids.includes(o.id)); desenharFila();
+  try { await api("/fila/remover", { ids }); }
+  catch (e) {  // servidor antigo: uma por vez
+    for (const id of ids) { try { await api(`/fila/${encodeURIComponent(id)}/descartar`, {}); } catch (e2) {} }
+  }
 }
 async function tirarDaFila(id, acao) {
   anotar("feitas", id, 1);
@@ -927,29 +1291,35 @@ async function tirarDaFila(id, acao) {
 }
 $("listaFila").addEventListener("click", e => {
   if (e.target.classList.contains("irBuscar")) { buscarAgora(); return; }
+  if (e.target.classList.contains("limparFiltros")) { filtro.loja = filtro.nicho = ""; destaque = null; desenharFila(); return; }
   if (e.target.classList.contains("loteCopiar")) { copiarLote(); return; }
   if (e.target.classList.contains("loteAbrir")) { abertaML = null; window.open("https://www.mercadolivre.com.br/afiliados/linkbuilder", "_blank", "noopener"); return; }
   if (e.target.classList.contains("loteColar")) {
     const escrito = $("loteTexto").value; if (escrito.trim()) { usarLote(escrito); return; }
     navigator.clipboard.readText().then(usarLote, () => { statusFila("O celular não deixou ler o que foi copiado. Cole no campo abaixo do botão.", "erro"); $("loteTexto").focus(); }); return;
   }
+  if (e.target.classList.contains("faltaTirar")) { const ids = faltaML().map(o => o.id); recusarML(ids).then(() => statusFila(`${ids.length} recusado(s) fora da fila. Não voltam mais.`, "bom")); return; }
+  if (e.target.classList.contains("faltaManter")) { guardar("faltaML", "{}"); desenharFila(); return; }
   if (e.target.classList.contains("irCriar")) { mostrarAba("criar"); $("link").focus(); return; }
   const card = e.target.closest("[data-id]"); if (!card) return;
   const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
+  if (e.target.dataset.canal) { canalSel = { id: o.id, c: e.target.dataset.canal }; desenharFila(); return; }
+  if (e.target.classList.contains("copiarLink")) { copiarLinkFila(o); return; }
+  if (e.target.classList.contains("enviarMesmo")) { enviarDaFila(o, true); return; }
   if (card.classList.contains("linhaOferta")) { destaque = o.id; desenharFila(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   if (e.target.classList.contains("abrirML")) { abertaML = o.id; window.open(o.linkProduto, "_blank", "noopener"); return; }
   if (e.target.classList.contains("colarLink")) { colarLinkML(o); return; }
+  if (e.target.classList.contains("recusado")) { recusarML([o.id]); statusFila("Produto recusado fora da fila. Não volta mais.", "bom"); return; }
   if (e.target.classList.contains("enviar") && !o.preco) { statusFila("Digite o preço antes de compartilhar.", "erro"); $("porFila")?.focus(); return; }
   if (e.target.classList.contains("enviar")) {
-    const texto = textoOferta(ofertaPara(o), ler("cupons-" + o.loja));
-    enviarMensagem(texto, artesFila.get(o.id) || fotosFila.get(o.id)).then(r => { if (r !== "cancelou") tirarDaFila(o.id, "enviada"); });
+    enviarDaFila(o);
   } else if (e.target.classList.contains("descartar")) {
     tirarDaFila(o.id, "descartar");
   } else if (e.target.classList.contains("editar")) {
     $("link").value = o.link; $("nome").value = o.nome; $("loja").value = o.loja; carregarCupons();
     const bc = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
     $("por").value = bc(o.preco); $("de").value = bc(o.precoOriginal); $("cupom").value = "";
-    textoEditado = false; atualizar();
+    textoEditado = false; modeloCriar = null; buscaAtual++; produtoCriar = null; atualizar();
     if (o.imagem) carregarFotoUrl(o.imagem);
     tirarDaFila(o.id, "enviada");
     mostrarAba("criar"); status("Oferta da fila carregada. Ajuste e envie.", "bom");
@@ -958,6 +1328,11 @@ $("listaFila").addEventListener("click", e => {
 
 $("chave").value = ler("chave");
 atualizar(); fontes.then(atualizar);
+// só aqui: a busca precisa da chave já preenchida
+if (params.has("text") || params.has("url")) {
+  aplicarCompartilhado([params.get("text"), params.get("url")].filter(Boolean).join(" "), params.get("title"));
+  history.replaceState(null, "", location.pathname);
+}
 mostrarAba(params.has("text") || params.has("url") ? "criar" : (ler("aba") || "fila"));
 </script>
 </body>
