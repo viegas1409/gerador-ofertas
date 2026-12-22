@@ -2,6 +2,8 @@ name = "gerador-ofertas"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
+# não apaga as variáveis criadas no painel do Cloudflare (SHOPEE_APP_ID)
+keep_vars = true
 
 # guarda a fila de ofertas e a configuração
 [[kv_namespaces]]
