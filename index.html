@@ -238,7 +238,7 @@
       <div class="acoes"><button id="baixar">Salvar imagem</button><button id="compartilharArte">Compartilhar imagem</button></div>
     </div>
     <div id="painelTexto" hidden>
-      <label for="modelo">Modelo do texto</label><select id="modelo"><option value="">Alternar sozinho</option><option value="0">Clássico</option><option value="1">Direto</option><option value="2">Economia</option><option value="3">Achadinho</option></select>
+      <label for="modelo">Modelo do texto</label><select id="modelo"><option value="0">Clássico (padrão)</option><option value="1">Direto</option><option value="2">Economia</option><option value="3">Achadinho</option><option value="a">Alternar entre todos</option></select>
       <label for="texto">Mensagem</label><textarea id="texto"></textarea>
       <div class="acoes"><button id="copiarTxt">Copiar texto</button></div>
     </div>
@@ -347,7 +347,47 @@ function quebrar(texto, larg, max) {
   }
   return linhas;
 }
-const areaFoto = l => ({ x: 100, y: l.fy, w: 880, h: l.fh });
+// o texto fica sempre encostado embaixo do cartão, e a foto ocupa o que sobra: preço no mesmo lugar em todas as artes
+function linhasNome(d) { ctx.font = `700 42px ${FONTE}`; return quebrar(d.nome || "Nome do produto", 880, 2); }
+function topoTexto(l, d) {
+  const h = linhasNome(d).length * 54 + 14 + (d.de && d.por && d.de > d.por ? 56 : 0) + (d.por ? 124 : 0) + (d.cupom ? 62 : 0);
+  return Math.max(l.y, l.cy + l.ch - 30 - h);
+}
+const areaFoto = (l, d) => ({ x: 100, y: l.fy, w: 880, h: topoTexto(l, d) - 34 - l.fy });
+// tira a sobra branca em volta do produto, para todos aparecerem no mesmo tamanho
+const recortes = new WeakMap();
+function recorte(img) {
+  if (recortes.has(img)) return recortes.get(img);
+  const W = img.naturalWidth, H = img.naturalHeight; let c = { x: 0, y: 0, w: W, h: H };
+  try {
+    const k = Math.min(1, 240 / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+    const t = document.createElement("canvas"); t.width = w; t.height = h;
+    const g = t.getContext("2d", { willReadFrequently: true }); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+    const p = g.getImageData(0, 0, w, h).data; let a = w, b = h, e = -1, f = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (p[i] < 244 || p[i + 1] < 244 || p[i + 2] < 244) { if (x < a) a = x; if (x > e) e = x; if (y < b) b = y; if (y > f) f = y; } }
+    if (e > a && f > b) {
+      const m = Math.round(Math.max(w, h) * .02); a = Math.max(0, a - m); b = Math.max(0, b - m); e = Math.min(w, e + 1 + m); f = Math.min(h, f + 1 + m);
+      c = { x: a / w * W, y: b / h * H, w: (e - a) / w * W, h: (f - b) / h * H };
+    }
+  } catch (x) {}
+  recortes.set(img, c); return c;
+}
+// nome no padrão: sem tudo em maiúsculas, sem palavra repetida e sem ficar comprido demais
+const MINUSCULAS = new Set("de da do das dos para com sem e em a o ao na no por".split(" ")), SIGLAS = new Set("LED USB TV TWS RGB HD SSD PC ANC UV FPS HDMI NFC GPS DVD CD AAA AA XL XXL GG PP".split(" "));
+function nomeBonito(nome) {
+  let t = String(nome || "").replace(/[【】\[\]|★☆✨🔥]+/gu, " ").replace(/\s+/g, " ").trim();
+  const letras = t.replace(/[^\p{L}]/gu, ""), grita = letras.length > 5 && letras.replace(/[^\p{Lu}]/gu, "").length / letras.length > .6;
+  const vistas = new Set(), saida = [];
+  for (let p of t.split(" ")) {
+    const base = p.replace(/[^\p{L}\d]/gu, ""), chaveP = base.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (/^\p{L}{4,}$/u.test(base)) { if (vistas.has(chaveP)) continue; vistas.add(chaveP); }
+    if (grita && !/\d/.test(p) && !SIGLAS.has(base)) p = saida.length && MINUSCULAS.has(p.toLowerCase()) ? p.toLowerCase() : p.toLowerCase().replace(/(^|[-/(+])(\p{L})/gu, (m, x, y) => x + y.toUpperCase());
+    if (saida.length && [...saida, p].join(" ").length > 62) break;
+    saida.push(p);
+  }
+  while (saida.length > 1 && (MINUSCULAS.has(saida.at(-1).toLowerCase()) || !/[\p{L}\d]/u.test(saida.at(-1)))) saida.pop();
+  return saida.join(" ").replace(/[\s,;:–-]+$/, "").slice(0, 80);
+}
 
 function desenhar(d = dados(), img = foto, z = zoom, px = panX, py = panY, fmt = formato) {
   const antes = lay; lay = LAYOUTS[fmt];
@@ -364,12 +404,11 @@ function pintar(d, img, z, px, py) {
   const cx = 50, cy = lay.cy, cw = W - 100, ch = lay.ch;
   ctx.fillStyle = "#fff"; ret(cx, cy, cw, ch, 44); ctx.fill();
 
-  const A = areaFoto(lay);
+  const A = areaFoto(lay, d);
   if (img) {
     ctx.save(); ret(A.x, A.y, A.w, A.h, 20); ctx.clip();
-    const base = Math.min(A.w / img.naturalWidth, A.h / img.naturalHeight) * z;
-    const iw = img.naturalWidth * base, ih = img.naturalHeight * base;
-    ctx.drawImage(img, A.x + (A.w - iw) / 2 + px, A.y + (A.h - ih) / 2 + py, iw, ih);
+    const R = recorte(img), base = Math.min(A.w / R.w, A.h / R.h, Math.max(2, Math.min(A.w / img.naturalWidth, A.h / img.naturalHeight))) * z, iw = R.w * base, ih = R.h * base;
+    ctx.drawImage(img, R.x, R.y, R.w, R.h, A.x + (A.w - iw) / 2 + px, A.y + (A.h - ih) / 2 + py, iw, ih);
     ctx.restore();
   } else {
     ctx.fillStyle = "#EFE7FD"; ret(A.x, A.y, A.w, A.h, 24); ctx.fill();
@@ -384,10 +423,10 @@ function pintar(d, img, z, px, py) {
     ctx.font = `800 28px ${FONTE}`; ctx.fillText("OFF", sx, sy + 40);
   }
 
-  let y = lay.y;
+  let y = topoTexto(lay, d);
   ctx.fillStyle = "#2A1650"; ctx.textAlign = "left"; ctx.textBaseline = "top";
   ctx.font = `700 42px ${FONTE}`;
-  for (const l of quebrar(d.nome || "Nome do produto", cw - 100, 2)) { ctx.fillText(l, cx + 50, y); y += 54; }
+  for (const l of linhasNome(d)) { ctx.fillText(l, cx + 50, y); y += 54; }
   y += 14;
 
   if (d.de && d.por && d.de > d.por) {
@@ -420,7 +459,7 @@ function pintar(d, img, z, px, py) {
 async function arteDaOferta(o, img, fmt = "atual") {
   await fontes;
   const desc = o.precoOriginal && o.preco && o.precoOriginal > o.preco ? Math.round((1 - o.preco / o.precoOriginal) * 100) : 0;
-  const d = { nome: o.nome, de: o.precoOriginal, por: o.preco, desconto: desc, loja: o.loja, cupom: "",
+  const d = { nome: nomeBonito(o.nome), de: o.precoOriginal, por: o.preco, desconto: desc, loja: o.loja, cupom: "",
               chamada: $("chamada").value.trim(), assinatura: $("assinatura").value.trim() };
   return arteEmArquivo(d, img, 1, 0, 0, fmt);
 }
@@ -470,9 +509,10 @@ const MODELOS = [
     return rodapeTexto(l, d, cupons, nomeLoja);
   } },
 ];
-const modeloDaVez = () => ler("modeloFixo") !== "" ? Number(ler("modeloFixo")) : (Number(ler("modeloVez")) || 0) % MODELOS.length;
+// sem escolha, todas as ofertas saem no mesmo modelo (Clássico)
+const modeloDaVez = () => ler("modeloFixo") !== "a" ? Number(ler("modeloFixo")) || 0 : (Number(ler("modeloVez")) || 0) % MODELOS.length;
 // só avança depois de compartilhar
-function avancarModelo() { if (ler("modeloFixo") === "") guardar("modeloVez", String((modeloDaVez() + 1) % MODELOS.length)); }
+function avancarModelo() { if (ler("modeloFixo") === "a") guardar("modeloVez", String((modeloDaVez() + 1) % MODELOS.length)); }
 let modeloCriar = null;  // o texto em Criar não troca de modelo enquanto a oferta é a mesma
 function gerarTexto() { if (modeloCriar === null) modeloCriar = modeloDaVez(); return textoOferta(dados(), $("linkCupons").value.trim(), modeloCriar); }
 function textoOferta(d, cupons, modelo = modeloDaVez()) {
@@ -484,7 +524,7 @@ let arquivoPronto = null, timerArq = null;
 const pngBlob = () => new Promise(r => $("tela").toBlob(r, "image/jpeg", 0.92));
 async function arteParaZap() {
   if (formato !== "story") return new File([await pngBlob()], nomeArquivo(), { type: "image/jpeg" });
-  const k = LAYOUTS.atual.fh / LAYOUTS.story.fh;
+  const k = areaFoto(LAYOUTS.atual, dados()).h / areaFoto(LAYOUTS.story, dados()).h;
   return arteEmArquivo(dados(), foto, zoom, panX * k, panY * k, "atual", nomeArquivo());
 }
 function nomeArquivo() {
@@ -577,7 +617,7 @@ async function buscarProduto(link) {
     if (!r.ok) throw new Error(j.erro || "falhou");
     produtoCriar = { link, urlFinal: j.urlFinal, loja: j.loja };
     if (j.loja && j.loja !== "outra") { $("loja").value = j.loja; carregarCupons(); }
-    if (j.nome) $("nome").value = j.nome.slice(0, 140);
+    if (j.nome) $("nome").value = nomeBonito(j.nome);
     const brlCampo = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
     if (j.preco) $("por").value = brlCampo(j.preco);
     if (j.precoOriginal) $("de").value = brlCampo(j.precoOriginal);
@@ -625,7 +665,7 @@ $("zoom").addEventListener("input", e => { zoom = +e.target.value; atualizar(); 
 let arrasto = null;
 $("tela").addEventListener("pointerdown", e => {
   if (!foto) return;
-  const r = $("tela").getBoundingClientRect(), k = LAYOUTS[formato].W / r.width, AREA = areaFoto(LAYOUTS[formato]);
+  const r = $("tela").getBoundingClientRect(), k = LAYOUTS[formato].W / r.width, AREA = areaFoto(LAYOUTS[formato], dados());
   const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
   if (x < AREA.x || x > AREA.x + AREA.w || y < AREA.y || y > AREA.y + AREA.h) return;
   arrasto = { x: e.clientX, y: e.clientY, px: panX, py: panY, k };
@@ -763,7 +803,7 @@ $("chamada").addEventListener("input", () => guardar("chamada", $("chamada").val
 $("texto").addEventListener("input", () => { textoEditado = true; });
 
 $("assinatura").value = (() => { try { return localStorage.getItem("assinatura") ?? "@dicasdathay.ofertas"; } catch (e) { return "@dicasdathay.ofertas"; } })();
-$("modelo").value = ler("modeloFixo");
+$("modelo").value = ler("modeloFixo") || "0";
 $("modelo").onchange = () => { guardar("modeloFixo", $("modelo").value); modeloCriar = null; textoEditado = false; atualizar(); };
 carregarCupons();
 if (ler("chamada")) $("chamada").value = ler("chamada");
@@ -1502,7 +1542,7 @@ function botoesEnvio(o) {
 }
 
 function ofertaPara(o) {
-  return { nome: o.nome, de: o.precoOriginal, por: o.preco, cupom: "", link: o.link, loja: o.loja };
+  return { nome: nomeBonito(o.nome), de: o.precoOriginal, por: o.preco, cupom: "", link: o.link, loja: o.loja };
 }
 // várias de uma vez: uma gravação só no servidor
 async function tirarVarias(ids) {
@@ -1548,7 +1588,7 @@ $("listaFila").addEventListener("click", e => {
   } else if (e.target.classList.contains("descartar")) {
     tirarDaVez(o.id); tirarDaFila(o.id, "descartar");
   } else if (e.target.classList.contains("editar")) {
-    $("link").value = o.link; $("nome").value = o.nome; $("loja").value = o.loja; carregarCupons();
+    $("link").value = o.link; $("nome").value = nomeBonito(o.nome); $("loja").value = o.loja; carregarCupons();
     const bc = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
     $("por").value = bc(o.preco); $("de").value = bc(o.precoOriginal); $("cupom").value = "";
     textoEditado = false; modeloCriar = null; buscaAtual++; produtoCriar = null; atualizar();
