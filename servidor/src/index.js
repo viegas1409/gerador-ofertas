@@ -101,7 +101,7 @@ async function rotasFila(req, u, env) {
   if (m) {
     const o = m[2] === "enviada" && (await lerFila(env)).find((x) => x.id === m[1]);
     const r = await marcar(env, [m[1]]);
-    if (o) await anotarEnviada(env, o, (await req.json().catch(() => null))?.programada);
+    if (o) await anotarEnviada(env, o);
     return { removida: r.removidas > 0, acao: m[2], restantes: r.restantes };
   }
   throw new Error("Rota desconhecida");

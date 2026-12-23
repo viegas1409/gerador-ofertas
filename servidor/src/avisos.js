@@ -105,9 +105,6 @@ export function proximo(cfg, quando) {
   return (m === void 0 ? (dia + 1) * DIA + l[0] * MIN : dia * DIA + m * MIN) + BRASILIA;
 }
 
-// até quando já há mensagens agendadas no WhatsApp
-var programadoAte = (enviadas) => Math.max(0, ...(enviadas || []).map((x) => x.programada || 0));
-
 /* ---------- a vez de avisar ---------- */
 // as melhores primeiro, alternando o nicho; só Shopee, com link e preço
 export function escolher(fila, ultimoNicho) {
@@ -130,8 +127,6 @@ export async function avisarNaHora(env, precoAtual, quando = Date.now()) {
   if (!vez) return { aviso: "Fora do horário" };
   const antes = await env.DADOS.get("avisos", "json") || {};
   if (antes.vez === vez) return { aviso: "Já avisou" };
-  // este horário já foi agendado no WhatsApp: não avisa de novo
-  if (programadoAte(await env.DADOS.get("enviadas", "json")) > quando - 5 * MIN) return { aviso: "Já programado" };
   // tentou há pouco e não deu: deixa esta rodada para a busca
   if (quando - (antes.falhou || 0) < 9 * MIN) return { aviso: "Tenta de novo em 5 minutos" };
   const aparelhos = await env.DADOS.get("aparelhos", "json") || [];
@@ -177,11 +172,10 @@ export async function painel(env, quando = Date.now()) {
   const [cfg, estado, aparelhos, enviadas, ch, fila, robos] = await Promise.all([
     lerConfig(env), env.DADOS.get("avisos", "json"), env.DADOS.get("aparelhos", "json"), env.DADOS.get("enviadas", "json"), chaves(env, true), lerFila(env), lerRobos(env)
   ]);
-  const dia = (q) => Math.floor((q - BRASILIA) / DIA), hoje = dia(quando), l = enviadas || [], ate = programadoAte(l);
+  const dia = (q) => Math.floor((q - BRASILIA) / DIA), hoje = dia(quando), l = enviadas || [];
   return {
     config: cfg.avisos, janela: [cfg.horaInicio, cfg.horaFim], porDia: horariosDoDia(cfg).length,
-    programadoAte: ate > quando ? ate : null, programadas: l.filter((x) => x.programada > quando).length,
-    proximo: proximo(cfg, Math.max(quando, ate)), ultimo: estado?.quando || null, erro: cfg.avisos.ativo ? estado?.erro || "" : "",
+    proximo: proximo(cfg, quando), ultimo: estado?.quando || null, erro: cfg.avisos.ativo ? estado?.erro || "" : "",
     avisadasHoje: estado?.dia === String(hoje) ? estado.hoje : 0,
     enviadasHoje: l.filter((x) => dia(x.quando) === hoje).length,
     enviadas: l.slice(0, 20), chavePush: ch.publica,
@@ -218,8 +212,8 @@ export async function testar(env, corpo) {
   return { ok: true };
 }
 // histórico das ofertas compartilhadas pela fila
-export async function anotarEnviada(env, o, programada) {
+export async function anotarEnviada(env, o) {
   if (!o) return;
   const l = await env.DADOS.get("enviadas", "json") || [];
-  await env.DADOS.put("enviadas", JSON.stringify([{ id: o.id, nome: o.nome, imagem: o.imagem, preco: o.preco, loja: o.loja, quando: Date.now(), ...programada > Date.now() && programada < Date.now() + 14 * DIA ? { programada: Number(programada) } : {} }, ...l.filter((x) => x.id !== o.id)].slice(0, MAX_ENVIADAS)));
+  await env.DADOS.put("enviadas", JSON.stringify([{ id: o.id, nome: o.nome, imagem: o.imagem, preco: o.preco, loja: o.loja, quando: Date.now() }, ...l.filter((x) => x.id !== o.id)].slice(0, MAX_ENVIADAS)));
 }
