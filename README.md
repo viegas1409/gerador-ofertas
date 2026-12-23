@@ -32,6 +32,14 @@ flowchart LR
 | Servidor | Cloudflare Workers, KV e Cron Triggers |
 | Integrações | API de afiliados da Shopee (GraphQL) e API do Mercado Livre |
 
+## Decisões técnicas
+
+- **Falhas da API:** a Shopee às vezes responde com um erro temporário. O servidor tenta de novo com pausas crescentes antes de avisar a pessoa.
+- **Limite de consultas:** o plano gratuito do Workers permite 50 chamadas externas por execução. Cada busca é dividida para caber nesse limite mesmo no pior caso.
+- **Envio no celular:** o navegador só abre a janela de compartilhar logo após um toque. Por isso a conferência de preço e a criação do link acontecem juntas, em uma única chamada com tempo máximo.
+- **Privacidade:** o relatório de comissões guarda apenas totais, sem dados de quem comprou.
+- **Sem framework:** o app abre rápido, funciona como PWA e é um único arquivo HTML.
+
 ## Rodar os testes
 
 ```bash
