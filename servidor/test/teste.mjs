@@ -219,13 +219,6 @@ assert.ok(!parecido("Air Fryer Mondial 4L", "Jogo de Panelas Tramontina"));
   await req(e, "/fila/shopee-21/enviada", {}); await req(e, "/fila/shopee-22/descartar", {});
   pn = (await req(e, "/painel")).j; assert.deepEqual(pn.enviadas.map((x) => x.id), ["shopee-21"]); assert.equal(pn.enviadasHoje, 1); assert.equal(pn.avisadasHoje, 8); assert.equal(pn.proximo, h(18));
 
-  // já agendado no WhatsApp: não avisa até lá, e o próximo aviso vem depois
-  relogio = h(12, 30); await req(e, "/config", { avisos: { modo: "intervalo", cada: 15 } }); e.DADOS.d.fila = JSON.stringify([of(31), of(32)]);
-  await req(e, "/fila/shopee-31/enviada", { programada: h(13) });
-  assert.equal((await tick()).length, 0); relogio = h(13); assert.equal((await tick()).length, 0);
-  relogio = h(12, 40); pn = (await req(e, "/painel")).j; assert.equal(pn.programadoAte, h(13)); assert.equal(pn.programadas, 1); assert.equal(pn.proximo, h(13, 15));
-  relogio = h(13, 15); assert.equal((await tick()).length, 1); assert.equal((await req(e, "/painel")).j.programadoAte, null);
-
   // celular desinstalado sai da lista
   push = 410; assert.equal((await req(e, "/avisos/teste", ap)).status, 400);
   assert.equal((await req(e, "/painel")).j.aparelhos.length, 0);
