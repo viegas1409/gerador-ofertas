@@ -10,6 +10,8 @@
 // POST /fila/remover          -> tira várias de uma vez { ids }
 // POST /preparar              -> confere preço da Shopee e gera link rastreado { linkProduto, preco, canal }
 // GET  /resultados            -> totais de comissão da Shopee (sem dados de compradores)
+// GET  /painel                -> avisos no celular, próximo horário, envios do dia e histórico
+// POST /avisos/aparelho | /avisos/sair | /avisos/teste -> liga, desliga e testa os avisos neste celular
 // Tudo, menos GET /, exige a chave do app (cabeçalho X-Chave).
 //
 // Segredos (configurados com "npx wrangler secret put NOME"):
@@ -21,6 +23,7 @@
 
 import { centavos } from "./robos.js";
 import { MAX_FILA, lerConfig, salvarConfig, lerFila, marcar, limparFila, lerRobos, atualizarFila } from "./fila.js";
+import { avisarNaHora, painel, registrar, sair, testar, anotarEnviada } from "./avisos.js";
 
 var ORIGENS = ["https://geradordeofertas.pages.dev", "https://viegas1409.github.io", "http://localhost:8765"];
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -29,7 +32,11 @@ var HOSTS_IMG = /(^|\.)(media-amazon\.com|ssl-images-amazon\.com|mlstatic\.com|s
 export default {
   // roda sozinho no horário do cron (wrangler.toml)
   async scheduled(evento, env, ctx) {
-    ctx.waitUntil(atualizarFila(env));
+    ctx.waitUntil((async () => {
+      const r = await avisarNaHora(env, precoAtual).catch((e) => ({ erro: console.error("aviso:", e.message) }));
+      // chamou a loja ou o celular agora: a busca fica para daqui a 5 minutos, para não somar as chamadas externas das duas
+      if (!r.usouRede) await atualizarFila(env);
+    })());
   },
   async fetch(req, env) {
     const origem = req.headers.get("Origin") || "";
@@ -46,7 +53,7 @@ export default {
       const p = u.pathname;
       if (p === "/") return json({ ok: true, shopee: !!env.SHOPEE_APP_ID, mercadolivre: !!env.ML_CLIENT_ID, amazon: !!env.AMAZON_ID }, 200, cors);
       const daFila = p === "/fila" || p.startsWith("/fila/") || p === "/config";
-      if (daFila || ["/produto", "/img", "/preparar", "/resultados"].includes(p)) {
+      if (daFila || ["/produto", "/img", "/preparar", "/resultados", "/painel"].includes(p) || p.startsWith("/avisos/")) {
         if (!env.CHAVE_APP || req.headers.get("X-Chave") !== env.CHAVE_APP) return json({ erro: "Chave do app incorreta" }, 401, cors);
         if (p === "/produto") return json(await produto(u.searchParams.get("url") || "", env), 200, cors);
         if (p === "/img") return await imagem(u.searchParams.get("url") || "", cors);
@@ -55,6 +62,12 @@ export default {
           return json(await preparar(env, await req.json()), 200, cors);
         }
         if (p === "/resultados") return json(await resultados(env), 200, cors);
+        if (p === "/painel") return json(await painel(env), 200, cors);
+        if (p.startsWith("/avisos/")) {
+          const rota = { "/avisos/aparelho": registrar, "/avisos/sair": sair, "/avisos/teste": testar }[p];
+          if (!rota || req.method !== "POST") throw new Error("Rota desconhecida");
+          return json(await rota(env, await req.json() || {}), 200, cors);
+        }
         return json(await rotasFila(req, u, env), 200, cors);
       }
       return new Response("não encontrado", { status: 404, headers: cors });
@@ -86,7 +99,9 @@ async function rotasFila(req, u, env) {
   }
   const m = u.pathname.match(/^\/fila\/([\w-]+)\/(enviada|descartar)$/);
   if (m) {
+    const o = m[2] === "enviada" && (await lerFila(env)).find((x) => x.id === m[1]);
     const r = await marcar(env, [m[1]]);
+    if (o) await anotarEnviada(env, o, (await req.json().catch(() => null))?.programada);
     return { removida: r.removidas > 0, acao: m[2], restantes: r.restantes };
   }
   throw new Error("Rota desconhecida");
@@ -217,6 +232,16 @@ var precoDe = (preco, desc) => preco && desc > 0 && desc < 100 ? centavos(preco 
 async function consultaShopee(env, { shopId, itemId }, max) {
   const d = await shopeeGQL(env, `{ productOfferV2(shopId: ${shopId}, itemId: ${itemId}, limit: 1) { nodes { productName imageUrl priceMin priceMax priceDiscountRate } } }`, 1, max);
   return d?.productOfferV2?.nodes;
+}
+// preço da oferta agora, com uma tentativa só; null se a loja não respondeu
+async function precoAtual(env, o) {
+  const ids = idsShopee(o.linkProduto || "");
+  if (!ids) return null;
+  const l = await consultaShopee(env, ids, 1);
+  if (!Array.isArray(l)) return null;
+  if (!l[0]) return { acabou: true };
+  const preco = num(l[0].priceMin), desconto = Number(l[0].priceDiscountRate) || 0;
+  return preco ? { preco, desconto, precoOriginal: precoDe(preco, desconto) } : null;
 }
 var CANAIS = ["grupo", "instagram", "video"];
 async function linkRastreado(env, { shopId, itemId }, canal) {

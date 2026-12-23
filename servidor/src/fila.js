@@ -15,15 +15,30 @@ var CONFIG_PADRAO = {
   // % mínimo de desconto
   notaMin: 4.5,
   // avaliação mínima (Shopee e Amazon)
-  porPalavra: 3
+  porPalavra: 3,
   // ofertas novas por busca
+  avisos: { ativo: false, modo: "intervalo", cada: 15, horarios: ["09:00", "12:00", "15:00", "18:00", "20:30"], qtd: 2 }
+  // avisos no celular (avisos.js)
 };
+var CADA = [10, 15, 20, 30, 60, 120];
+function limparAvisos(n, a) {
+  // de 5 em 5 minutos, porque é quando o servidor acorda
+  const horarios = Array.isArray(n.horarios) ? [...new Set(n.horarios.map(String).filter((h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h)).map((h) => h.slice(0, 3) + String(Math.floor(Number(h.slice(3)) / 5) * 5).padStart(2, "0")))].sort().slice(0, 12) : a.horarios;
+  if (!horarios.length) throw new Error("Deixe pelo menos um horário");
+  return {
+    ativo: n.ativo !== void 0 ? !!n.ativo : a.ativo,
+    modo: ["intervalo", "horarios"].includes(n.modo) ? n.modo : a.modo,
+    cada: CADA.includes(Number(n.cada)) ? Number(n.cada) : a.cada,
+    horarios,
+    qtd: clamp(Math.round(n.qtd ?? a.qtd), 1, 3)
+  };
+}
 export async function lerConfig(env) {
   const c = await env.DADOS.get("config", "json") || {};
   const robos = {};
   for (const l of LOJAS) robos[l] = { ...CONFIG_PADRAO.robos[l], ...c.robos?.[l] || {} };
   const descontoMin = Math.max(2, Number(c.descontoMin ?? CONFIG_PADRAO.descontoMin) || 0);
-  return { ...CONFIG_PADRAO, ...c, descontoMin, robos };
+  return { ...CONFIG_PADRAO, ...c, descontoMin, robos, avisos: { ...CONFIG_PADRAO.avisos, ...c.avisos || {} } };
 }
 export async function salvarConfig(env, nova) {
   const c = await lerConfig(env);
@@ -44,7 +59,8 @@ export async function salvarConfig(env, nova) {
     horaFim: clamp(nova.horaFim ?? c.horaFim, 1, 24),
     descontoMin: clamp(nova.descontoMin ?? c.descontoMin, 2, 95),
     notaMin: clamp(nova.notaMin ?? c.notaMin, 0, 5),
-    porPalavra: clamp(nova.porPalavra ?? c.porPalavra, 1, 10)
+    porPalavra: clamp(nova.porPalavra ?? c.porPalavra, 1, 10),
+    avisos: limparAvisos(nova.avisos || {}, c.avisos)
   };
   if (limpo.horaFim <= limpo.horaInicio) throw new Error("O horário final precisa ser maior que o inicial");
   await env.DADOS.put("config", JSON.stringify(limpo));
