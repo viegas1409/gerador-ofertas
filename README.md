@@ -11,7 +11,6 @@ App para quem divulga promoções como afiliado. Os robôs procuram as ofertas, 
 - **Busca sozinho** na Shopee e no Mercado Livre, no intervalo e nos nichos escolhidos
 - **Escolhe as melhores ofertas** por desconto, vendas, nota e comissão, sem repetir produtos parecidos
 - **Mistura os nichos** em cada busca, para a lista não ficar com um assunto só
-- **Avisa na hora de postar**, de tempo em tempo ou em horários fortes, com a oferta pronta para enviar
 - **Monta a arte e o texto** para grupo, feed e Story
 - **Confere o preço** da Shopee na hora do envio e avisa se mudou ou acabou
 - **Mostra os resultados**: envios do dia e comissões por canal

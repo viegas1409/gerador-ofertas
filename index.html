@@ -129,17 +129,12 @@
   nav button { position:relative; flex:1; flex-direction:column; gap:2px; min-height:56px; padding:4px; border:0; border-radius:16px; background:transparent; color:var(--sub); font-size:13px; }
   nav button.ativa { background:var(--lilas); color:var(--roxo); }
   .contador { position:absolute; top:4px; left:calc(50% + 8px); min-width:20px; background:var(--amarelo); color:var(--txt); border-radius:10px; padding:0 6px; font-size:12px; line-height:20px; font-weight:800; }
-  .daVez .fotoGrande { height:150px; } .daVez .tags { display:none; } .daVez h2 { font-size:18px; margin-top:12px; }
   .heroi { background:var(--roxo); border-color:var(--roxo); color:#fff; }
-  .heroi .dica { color:#ede3ff; } .heroi .hora { font-family:Fredoka,Nunito,sans-serif; font-weight:600; font-size:46px; line-height:1.05; margin:4px 0 2px; }
-  .heroi .hora.menor { font-size:25px; } .heroi button { margin-top:14px; border-color:transparent; } .heroi .amarelo { background:var(--amarelo); color:var(--txt); }
-  .placar { display:flex; margin-bottom:14px; padding:14px 0; } .placar > div { flex:1; text-align:center; padding:0 6px; min-width:0; } .placar > div + div { border-left:1px solid var(--borda); }
-  .placar b { display:block; font-family:Fredoka,Nunito,sans-serif; font-weight:600; font-size:25px; line-height:1.2; } .placar span { font-size:14px; color:var(--sub); }
+  .heroi .dica { color:#ede3ff; } .heroi .hora { font-family:Fredoka,Nunito,sans-serif; font-weight:600; font-size:25px; line-height:1.1; margin:4px 0 2px; }
+ .heroi button { margin-top:14px; border-color:transparent; } .heroi .amarelo { background:var(--amarelo); color:var(--txt); }
   .item { display:flex; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--borda); } .item:first-of-type { border-top:0; }
   .item img { width:48px; height:48px; border-radius:10px; object-fit:cover; background:var(--lilas); flex:none; } .item > span { flex:1; min-width:0; }
   .item strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .item small { font-size:14px; color:var(--sub); }
-  .faixa { background:var(--lilas); border-radius:14px; padding:12px 14px; margin-bottom:14px; font-weight:700; color:#4c1d95; display:flex; align-items:center; justify-content:space-between; gap:10px; }
-  .faixa button { width:auto; min-height:44px; flex:none; }
   @media (max-width:350px) { .wrap { padding:12px; } .card { padding:13px; } header h1 { font-size:23px; } .rodape > div { padding:10px 12px; } }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
@@ -246,19 +241,6 @@
 
 <main class="wrap" id="telaPainel" hidden>
   <div id="pnHeroi"></div>
-  <div class="card placar" id="pnPlacar"></div>
-  <div class="card" id="pnCfg" hidden>
-    <label class="chk geral"><span><h2>Avisar na hora de postar</h2><small id="pnResumo"></small></span><input type="checkbox" role="switch" id="avAtivo"></label>
-    <div class="chips" id="avModo" role="group" aria-label="Quando avisar" style="margin-top:10px"><button type="button" data-m="intervalo">De tempo em tempo</button><button type="button" data-m="horarios">Horários fortes</button></div>
-    <div id="avIntervalo"><label for="avCada" style="margin-top:14px">Avisar a cada</label><select id="avCada"></select><p class="dica" id="avJanela"></p></div>
-    <div id="avHorarios">
-      <div class="rotulo">Horários (toque para tirar)</div><div class="chips" id="avLista"></div>
-      <div class="linha"><div><label for="avNovo">Outro horário</label><input type="time" id="avNovo" step="300"></div><button id="avIncluir">Incluir</button></div>
-      <label for="avQtd">Ofertas em cada horário</label><select id="avQtd"><option>1</option><option>2</option><option>3</option></select>
-    </div>
-    <div id="pnAparelho"></div>
-  </div>
-  <div class="card" id="pnSeguintes" hidden></div>
   <div class="card" id="pnEnviadas" hidden></div>
   <div class="card"><h2>Compartilhadas</h2><div id="resEnvios"></div><p class="dica">Contadas neste celular.</p></div>
   <div class="card"><h2>Comissões da Shopee</h2><div id="resComissoes" role="status"></div></div>
@@ -806,7 +788,8 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); pedido
 $("instalar").onclick = async () => { if (!pedidoInstalar) return; pedidoInstalar.prompt(); await pedidoInstalar.userChoice; pedidoInstalar = null; $("instalar").hidden = true; };
 if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
-  navigator.serviceWorker.addEventListener("message", e => { if (Array.isArray(e.data?.ofertas)) abrirVez(e.data.ofertas); });
+  // os avisos no celular saíram do app: desliga em quem tinha ativado
+  navigator.serviceWorker.ready.then(g => g.pushManager?.getSubscription()).then(i => i?.unsubscribe()).catch(() => {});
 }
 
 function mostrarInstalar() { $("instalar").hidden = !pedidoInstalar || $("telaRobos").hidden; }
@@ -827,7 +810,7 @@ async function api(caminho, corpo, sinal) {
 }
 function cabecalho() {
   const n = filaAtual.length, fila = !$("telaFila").hidden, criar = !$("telaCriar").hidden;
-  if (!$("telaPainel").hidden) { $("titulo").textContent = "Painel"; $("subtitulo").textContent = "Avisos, envios e comissões"; return; }
+  if (!$("telaPainel").hidden) { $("titulo").textContent = "Painel"; $("subtitulo").textContent = "Ofertas prontas, envios e comissões"; return; }
   $("titulo").textContent = fila ? "Fila de ofertas" : criar ? "Criar oferta" : "Robôs";
   $("subtitulo").textContent = fila ? (n ? `${n} ${n === 1 ? "pronta" : "prontas"} para enviar` : "Nada para enviar agora") : criar ? "Três passos e está pronta" : "Eles buscam as ofertas por você";
 }
@@ -874,13 +857,12 @@ function baixarFotosFila() {
 }
 const SACOLA = `<svg aria-hidden="true" width="140" height="150" viewBox="0 0 150 160"><path d="M48 52V42a27 27 0 0 1 54 0v10" fill="none" stroke="#6d28d9" stroke-width="11"/><path d="M22 50h106l11 88a14 14 0 0 1-14 16H25a14 14 0 0 1-14-16z" fill="#ffc93c"/><path d="M75 132c-44-29-25-63 0-41 25-22 44 12 0 41z" fill="#e5484d"/></svg>`;
 let destaque = null;  // oferta que aparece grande no topo
-let vez = { lista: [], total: 0, preparando: "" };  // ofertas do aviso tocado
 const filtro = { loja: "", nicho: "", ordem: "novas" };  // só enquanto o app está aberto
 const nichoDe = p => Object.keys(BUSCAS).find(k => BUSCAS[k].includes(p)) || p || "";
 function desenharFiltros() {
   const poucas = filaAtual.length < 2;
   if (poucas) { filtro.loja = filtro.nicho = ""; filtro.ordem = "novas"; }
-  $("filtros").hidden = poucas || vez.lista.length > 0;
+  $("filtros").hidden = poucas;
   const opcoes = (id, todos, valores, nome, atual) => {
     $(id).innerHTML = `<option value="">${todos}</option>` + [...new Set([...valores, atual].filter(Boolean))].map(v => `<option value="${esc(v)}">${esc(nome(v))}</option>`).join("");
     $(id).value = atual;
@@ -914,16 +896,14 @@ function desenharFila() {
       <button class="loteColar principal">3. Colar os links prontos</button>
       <textarea id="loteTexto" rows="3" aria-label="Links prontos" placeholder="Se preferir, cole os links aqui" style="margin-top:10px;min-height:0;height:72px"></textarea></div>` : ""}`;
   const visiveis = ofertasVisiveis();
-  if (vez.lista.length && !visiveis.some(x => x.id === vez.lista[0])) { const v = filaAtual.find(x => x.id === vez.lista[0]); if (v) visiveis.unshift(v); }
   if (!visiveis.length) {
     $("listaFila").innerHTML = `${topo}<div class="vazio"><h2>Nenhuma oferta com esse filtro</h2><p>Há outras ofertas na fila.</p><button class="limparFiltros principal">Limpar filtros</button></div>`;
     return;
   }
   const o = visiveis.find(x => x.id === destaque) || visiveis[0], resto = visiveis.filter(x => x !== o);
   const tags = [NOMES[o.loja], o.palavra && o.palavra[0].toUpperCase() + o.palavra.slice(1), o.nota && "Nota " + String(o.nota).replace(".", ","), o.vendas && o.vendas.toLocaleString("pt-BR") + " vendidos", quandoTxt(o.criada)].filter(Boolean);
-  const pos = vez.lista.indexOf(o.id);
-  $("listaFila").innerHTML = `${pos >= 0 ? `<div class="faixa"><span>${vez.total > 1 ? `Oferta ${vez.total - vez.lista.length + 1} de ${vez.total} deste horário` : "Oferta deste horário"}</span><button class="sairVez">Ver a fila</button></div>` : ""}${topo}
-    <article class="card destaque ${pos >= 0 ? "daVez" : ""}" data-id="${esc(o.id)}">
+  $("listaFila").innerHTML = `${topo}
+    <article class="card destaque" data-id="${esc(o.id)}">
       <img class="fotoGrande" src="${esc(o.imagem)}" alt="" referrerpolicy="no-referrer">
       <div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>
       <h2>${esc(o.nome)}</h2>
@@ -967,10 +947,7 @@ function telaSemChave(aviso) {
   for (const [id, v] of [["cfgIni", 8], ["cfgFim", 22], ["cfgDesconto", 30], ["cfgNota", 4.5], ["cfgPor", 3]]) por(id, v);
   $("cfgAtivo").checked = true;
 }
-let carregandoFila = null, filaLida = false;
-const carregarFila = () => carregandoFila = lerFilaServidor();
-async function lerFilaServidor() {
-  filaLida = false;
+async function carregarFila() {
   if (!SERVIDOR.startsWith("http")) return;
   if (!chave()) { telaSemChave("Falta a chave do app"); statusFila("Robôs desligados: falta a chave do app."); desenharFila(); return; }
   statusFila("Carregando…");
@@ -978,7 +955,7 @@ async function lerFilaServidor() {
     const j = await api("/fila?v=2");
     const feitas = lerJ("feitas"), recusados = recusadosML(), links = lerJ("linksML"), precos = lerJ("precosML");
     filaAtual = (j.fila || []).filter(o => !feitas[o.id] && !recusados[o.id]).map(o => ({ ...o, link: o.link || links[o.id]?.v || "", ...(o.semPreco ? precos[o.id]?.v : null) }));
-    filaLida = true; filaAtual.forEach(aplicarConferido);
+    filaAtual.forEach(aplicarConferido);
     const ruins = filaAtual.filter(ofertaRuim).map(o => o.id);
     filaAtual = filaAtual.filter(o => !ruins.includes(o.id)); descartarRuins(ruins);
     const c = j.config;
@@ -1022,145 +999,31 @@ $("chave").addEventListener("change", () => {
   carregarFila();
 });
 
-/* ---------- a vez: ofertas que chegaram no aviso ---------- */
-async function abrirVez(ids) {
-  if (!ids.length) { mostrarAba("painel"); return; }
-  vez = { lista: ids, total: ids.length, preparando: "" }; filtro.loja = filtro.nicho = "";
-  destaque = ids[0]; guardar("aba", "fila"); mostrarAba("fila");
-  await (carregandoFila || Promise.resolve());
-  if (vez.lista !== ids) return;  // chegou outro aviso
-  vez.lista = ids.filter(id => filaAtual.some(o => o.id === id)); vez.total = vez.lista.length;
-  if (!vez.total) { if (chave() && filaLida) statusFila("As ofertas desse aviso já foram enviadas ou saíram da fila.", "erro"); desenharFila(); return; }
-  await prepararVez();
+/* ---------- painel ---------- */
+let pedidoPn = 0;
+function heroi(titulo, texto, botao, classe) {
+  $("pnHeroi").innerHTML = `<div class="card heroi"><div class="hora">${esc(titulo)}</div><p class="dica">${esc(texto)}</p><button class="amarelo ${classe}">${esc(botao)}</button></div>`;
 }
-// confere preço, link e arte antes do toque: assim o Enviar abre o WhatsApp de primeira
-async function prepararVez() {
-  const id = vez.lista[0], o = filaAtual.find(x => x.id === id);
-  if (!o) return;
-  destaque = id; vez.preparando = id; desenharFila();
-  let r = null;
-  try {
-    r = o.loja === "shopee" ? await conferir(o, "grupo") : null;
-    for (let i = 0; i < 24 && !artesFila.get(id); i++) await new Promise(ok => setTimeout(ok, 250));
-  } catch (e) {}
-  if (vez.preparando !== id) return;
-  vez.preparando = ""; desenharFila();
-  if (r?.mudou) statusFila(`O preço mudou de ${brl(r.mudou.de)} para ${brl(r.mudou.para)}. A arte já foi refeita.`, r.mudou.para > r.mudou.de ? "erro" : "bom");
-  else if (r?.p.acabou) statusFila("Não está mais disponível na Shopee", "erro");
-  else statusFila("Pronta! Toque em Enviar e escolha o grupo.", "bom");
-}
-function tirarDaVez(id) {
-  if (!vez.lista.includes(id)) return;
-  vez.lista = vez.lista.filter(x => x !== id);
-  if (vez.lista.length) prepararVez(); else { vez = { lista: [], total: 0, preparando: "" }; destaque = null; }
-}
-
-/* ---------- painel e avisos ---------- */
-let pn = null, pedidoPn = 0;  // última resposta do servidor
-const podeAvisar = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-const ehIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-async function inscricao() {
-  if (!podeAvisar()) return null;
-  try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch (e) { return null; }
-}
-const de64 = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-const horaTxt = ms => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 async function carregarPainel() {
   const id = ++pedidoPn;
-  if (!chave()) {
-    pn = null; $("pnCfg").hidden = $("pnSeguintes").hidden = $("pnEnviadas").hidden = true; $("pnPlacar").hidden = true;
-    heroi("Falta conectar o app", "Cole a chave do app na aba Robôs. É uma vez só.", "Colar a chave", "irRobos"); return;
-  }
+  if (!chave()) { $("pnEnviadas").hidden = true; heroi("Falta conectar o app", "Cole a chave do app na aba Robôs. É uma vez só.", "Colar a chave", "irRobos"); return; }
   try {
-    const j = await api("/painel"), ins = await inscricao();
+    const j = await api("/painel");
     if (id !== pedidoPn) return;
-    pn = j; pn.aqui = !!ins && Notification.permission === "granted" && j.aparelhos.some(a => ins.endpoint.endsWith(a.fim));
-    desenharPainel();
+    heroi(j.prontas ? `${j.prontas} ${j.prontas === 1 ? "oferta pronta" : "ofertas prontas"}` : "Nenhuma oferta pronta", j.prontas ? "Confira e envie no grupo com poucos toques." : "Os robôs continuam procurando. Você também pode buscar agora.", "Ver a fila", "irFila");
+    $("pnEnviadas").hidden = !j.enviadas.length;
+    $("pnEnviadas").innerHTML = `<h2>Últimas enviadas</h2>` + j.enviadas.slice(0, 5).map(x => `<div class="item">${x.imagem ? `<img src="${esc(x.imagem)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<span><strong>${esc(x.nome)}</strong><small>${x.preco ? brl(x.preco) + " · " : ""}${quandoTxt(x.quando)}</small></span></div>`).join("");
   } catch (e) {
     if (id !== pedidoPn) return;
-    $("pnPlacar").hidden = $("pnCfg").hidden = $("pnSeguintes").hidden = $("pnEnviadas").hidden = true;
-    heroi(e.status === 404 ? "Falta atualizar o servidor" : e.status === 401 ? "Chave do app incorreta" : "Não deu para carregar", e.status === 404 ? "O painel aparece assim que a versão nova estiver no ar." : e.status === 401 ? "Confira a chave na aba Robôs." : "Confira a internet e tente de novo.", e.status === 401 ? "Abrir Robôs" : "Tentar de novo", e.status === 401 ? "irRobos" : "irRecarregar");
+    const chaveRuim = e.status === 401; $("pnEnviadas").hidden = true;
+    heroi(chaveRuim ? "Chave do app incorreta" : "Não deu para carregar", chaveRuim ? "Confira a chave na aba Robôs." : "Confira a internet e tente de novo.", chaveRuim ? "Abrir Robôs" : "Tentar de novo", chaveRuim ? "irRobos" : "irRecarregar");
   }
-}
-function heroi(titulo, texto, botao, classe, hora = "") {
-  $("pnHeroi").innerHTML = `<div class="card heroi">${hora ? `<div>${esc(titulo)}</div><div class="hora">${esc(hora)}</div>` : `<div class="hora menor">${esc(titulo)}</div>`}
-    <p class="dica">${esc(texto)}</p>${botao ? `<button class="amarelo ${classe}">${esc(botao)}</button>` : ""}</div>`;
-}
-function desenharPainel() {
-  const c = pn.config, alguem = pn.aparelhos.length > 0;
-  $("pnPlacar").hidden = $("pnCfg").hidden = false;
-  if (!pn.aqui && !(c.ativo && alguem)) {
-    if (ehIphone() && !navigator.standalone) heroi("Instale o app para receber avisos", "No iPhone, toque em Compartilhar e depois em Adicionar à Tela de Início. Abra o app por lá e ative os avisos.");
-    else if (!podeAvisar()) heroi("Este navegador não recebe avisos", "Abra o app no Chrome do celular.");
-    else if (Notification.permission === "denied") heroi("Os avisos estão bloqueados", "Nas configurações do celular, libere as notificações deste app e volte aqui.", "Já liberei", "irRecarregar");
-    else heroi("Receba um aviso na hora de postar", "O robô escolhe a oferta da Shopee. Você toca no aviso, toca em Enviar e escolhe o grupo.", "Ativar avisos neste celular", "irAtivar");
-  } else if (!c.ativo) heroi("Avisos pausados", "Ligue abaixo para voltar a receber as ofertas na hora certa.", "Ver a fila", "irFila");
-  else {
-    const hoje = new Date(pn.proximo - 108e5).getUTCDate() === new Date(Date.now() - 108e5).getUTCDate();
-    heroi(hoje ? "Próximo aviso às" : "Próximo aviso amanhã às", pn.erro ? "O último não saiu: " + pn.erro + "." : c.modo === "horarios" ? `${c.qtd} ${c.qtd === 1 ? "oferta" : "ofertas"} por horário` : `Uma oferta a cada ${c.cada < 60 ? c.cada + " min" : c.cada / 60 + " h"}`, "Ver a fila", "irFila", horaTxt(pn.proximo));
-  }
-  $("pnPlacar").innerHTML = [[pn.prontas, "prontas"], [pn.avisadasHoje, "avisadas hoje"], [pn.enviadasHoje, "enviadas hoje"]].map(([v, n]) => `<div><b>${v}</b><span>${n}</span></div>`).join("");
-  $("avAtivo").checked = c.ativo;
-  $("pnResumo").textContent = `${pn.porDia} ${pn.porDia === 1 ? "aviso" : "avisos"} por dia`;
-  for (const b of $("avModo").children) { const on = b.dataset.m === c.modo; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
-  $("avIntervalo").hidden = c.modo !== "intervalo"; $("avHorarios").hidden = c.modo !== "horarios";
-  $("avCada").innerHTML = [10, 15, 20, 30, 60, 120].map(m => `<option value="${m}">${m < 60 ? m + " minutos" : m === 60 ? "1 hora" : "2 horas"}</option>`).join(""); $("avCada").value = c.cada;
-  $("avJanela").textContent = `Das ${pn.janela[0]}h às ${pn.janela[1]}h. Para mudar, vá em Robôs.`;
-  $("avLista").innerHTML = c.horarios.map(h => `<button type="button" data-h="${h}" class="on" aria-label="Tirar ${h}">${h}</button>`).join("");
-  $("avQtd").value = c.qtd;
-  $("pnAparelho").innerHTML = pn.aqui ? `<div class="acoes" style="margin-top:16px"><button class="irTestar">Testar aviso</button><button class="irDesativar">Desativar aqui</button></div>`
-    : alguem ? `<p class="dica">Avisos ativos em: ${esc(pn.aparelhos.map(a => a.nome).join(", "))}.</p>${podeAvisar() && Notification.permission !== "denied" ? `<button class="irAtivar" style="margin-top:10px">Ativar também neste aparelho</button>` : ""}` : "";
-  const linha = (x, sub) => `<div class="item">${x.imagem ? `<img src="${esc(x.imagem)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<span><strong>${esc(x.nome)}</strong><small>${sub}</small></span></div>`;
-  $("pnSeguintes").hidden = !pn.seguintes.length;
-  $("pnSeguintes").innerHTML = `<h2>Próximas da vez</h2>` + pn.seguintes.map(x => linha(x, `${brl(x.preco)}${x.desconto ? ` · ${Math.round(x.desconto)}% off` : ""}`)).join("") + `<p class="dica">O preço é conferido de novo na hora. Se subir, a oferta sai da fila.</p>`;
-  $("pnEnviadas").hidden = !pn.enviadas.length;
-  $("pnEnviadas").innerHTML = `<h2>Últimas enviadas</h2>` + pn.enviadas.slice(0, 5).map(x => linha(x, `${x.preco ? brl(x.preco) + " · " : ""}${quandoTxt(x.quando)}`)).join("");
-}
-function balao(t) { $("aviso").textContent = t; $("aviso").hidden = false; clearTimeout(status.t); status.t = setTimeout(() => { $("aviso").hidden = true; }, 5000); }
-async function salvarAvisos(muda) {
-  if (!pn) return;
-  try { await api("/config", { avisos: { ...pn.config, ...muda } }); await carregarPainel(); }
-  catch (e) { balao("Não salvou: " + e.message); desenharPainel(); }
-}
-async function ativarAvisos() {
-  try {
-    if (await Notification.requestPermission() !== "granted") { balao("O celular não liberou as notificações."); desenharPainel(); return; }
-    balao("Ativando…");
-    const reg = await navigator.serviceWorker.ready;
-    const velha = await reg.pushManager.getSubscription(); if (velha) await velha.unsubscribe();
-    const ins = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: de64(pn.chavePush) }), d = ins.toJSON();
-    const nome = ehIphone() ? "iPhone" : /android/i.test(navigator.userAgent) ? "Android" : "Computador";
-    await api("/avisos/aparelho", { endpoint: ins.endpoint, p256dh: d.keys.p256dh, auth: d.keys.auth, nome });
-    await api("/config", { avisos: { ...pn.config, ativo: true } });
-    await carregarPainel(); await testarAviso();
-  } catch (e) { balao("Não deu para ativar: " + e.message); }
-}
-async function testarAviso() {
-  try { const ins = await inscricao(); await api("/avisos/teste", { endpoint: ins?.endpoint }); balao("Aviso de teste enviado. Ele aparece em alguns segundos."); }
-  catch (e) { balao(e.message); }
-}
-async function desativarAvisos() {
-  try { const ins = await inscricao(); if (ins) { await api("/avisos/sair", { endpoint: ins.endpoint }); await ins.unsubscribe(); } await carregarPainel(); balao("Este aparelho não recebe mais avisos."); }
-  catch (e) { balao("Não deu para desativar: " + e.message); }
 }
 $("telaPainel").addEventListener("click", e => {
   const t = e.target.classList;
   if (t.contains("irRobos")) { mostrarAba("robos"); $("chave").focus(); }
   else if (t.contains("irFila")) mostrarAba("fila");
   else if (t.contains("irRecarregar")) carregarPainel();
-  else if (t.contains("irAtivar")) ativarAvisos();
-  else if (t.contains("irTestar")) testarAviso();
-  else if (t.contains("irDesativar")) desativarAvisos();
-  else if (e.target.dataset.m) salvarAvisos({ modo: e.target.dataset.m });
-  else if (e.target.dataset.h) { const l = pn.config.horarios.filter(h => h !== e.target.dataset.h); if (l.length) salvarAvisos({ horarios: l }); else balao("Deixe pelo menos um horário."); }
-});
-$("avAtivo").onchange = () => salvarAvisos({ ativo: $("avAtivo").checked });
-$("avCada").onchange = () => salvarAvisos({ cada: Number($("avCada").value) });
-$("avQtd").onchange = () => salvarAvisos({ qtd: Number($("avQtd").value) });
-$("avIncluir").onclick = () => { const h = $("avNovo").value; if (!h) { balao("Escolha um horário."); return; } $("avNovo").value = ""; salvarAvisos({ horarios: [...pn.config.horarios, h] }); };
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
-  if (!$("telaPainel").hidden) carregarPainel();
 });
 
 /* ---------- resultados ---------- */
@@ -1464,7 +1327,7 @@ async function enviarDaFila(o, mesmoAssim = false) {
     if (r === "tocar") { statusFila(TOCAR, "bom"); return; }
     if (!enviou(r)) return;
     registrarEnvio(o.loja, canal); avancarModelo(); canalSel = { id: null, c: "grupo" };
-    if (canal === "grupo") { tirarDaVez(o.id); await tirarDaFila(o.id, "enviada"); }
+    if (canal === "grupo") await tirarDaFila(o.id, "enviada");
     else statusFila("Compartilhado! A oferta continua na fila.", "bom");
   } finally { enviando = false; desenharFila(); }
 }
@@ -1480,9 +1343,9 @@ async function copiarLinkFila(o) {
 }
 function botoesEnvio(o) {
   const canal = canalDe(o), acabou = o.loja === "shopee" && preparadaDe(o.id + "|" + canal)?.acabou;
-  const chips = o.loja === "shopee" && !vez.lista.includes(o.id) ? `<div class="rotulo">Onde vai postar?</div><div class="chips" style="margin-bottom:12px">${Object.entries(CANAIS).map(([v, n]) => `<button type="button" data-canal="${v}" class="${v === canal ? "on" : ""}" aria-pressed="${v === canal}">${n}</button>`).join("")}</div>` : "";
+  const chips = o.loja === "shopee" ? `<div class="rotulo">Onde vai postar?</div><div class="chips" style="margin-bottom:12px">${Object.entries(CANAIS).map(([v, n]) => `<button type="button" data-canal="${v}" class="${v === canal ? "on" : ""}" aria-pressed="${v === canal}">${n}</button>`).join("")}</div>` : "";
   if (acabou) return `${chips}<p class="dica">Não está mais disponível na Shopee</p><div class="acoes"><button class="descartar">Descartar</button><button class="enviarMesmo">Enviar mesmo assim</button></div>`;
-  return `${chips}<button class="enviar zap" ${enviando || vez.preparando === o.id ? "disabled" : ""}>${vez.preparando === o.id ? "Preparando a arte…" : enviando ? "Conferindo…" : o.semPreco || canal !== "grupo" ? "Compartilhar" : "Enviar no WhatsApp"}</button>
+  return `${chips}<button class="enviar zap" ${enviando ? "disabled" : ""}>${enviando ? "Conferindo…" : o.semPreco || canal !== "grupo" ? "Compartilhar" : "Enviar no WhatsApp"}</button>
       ${canal !== "grupo" ? `<button class="copiarLink" style="margin-top:10px">Copiar link</button>` : ""}
       <div class="acoes"><button class="editar">Editar</button><button class="descartar">Descartar</button></div>`;
 }
@@ -1516,7 +1379,6 @@ $("listaFila").addEventListener("click", e => {
   }
   if (e.target.classList.contains("faltaTirar")) { const ids = faltaML().map(o => o.id); recusarML(ids).then(() => statusFila(`${ids.length} recusado(s) fora da fila. Não voltam mais.`, "bom")); return; }
   if (e.target.classList.contains("faltaManter")) { guardar("faltaML", "{}"); desenharFila(); return; }
-  if (e.target.classList.contains("sairVez")) { vez = { lista: [], total: 0, preparando: "" }; destaque = null; desenharFila(); return; }
   if (e.target.classList.contains("irCriar")) { mostrarAba("criar"); $("link").focus(); return; }
   const card = e.target.closest("[data-id]"); if (!card) return;
   const o = filaAtual.find(x => x.id === card.dataset.id); if (!o) return;
@@ -1531,7 +1393,7 @@ $("listaFila").addEventListener("click", e => {
   if (e.target.classList.contains("enviar")) {
     enviarDaFila(o);
   } else if (e.target.classList.contains("descartar")) {
-    tirarDaVez(o.id); tirarDaFila(o.id, "descartar");
+    tirarDaFila(o.id, "descartar");
   } else if (e.target.classList.contains("editar")) {
     $("link").value = o.link; $("nome").value = nomeBonito(o.nome); $("loja").value = o.loja; carregarCupons();
     const bc = v => v ? Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
@@ -1550,8 +1412,7 @@ if (params.has("text") || params.has("url")) {
   aplicarCompartilhado([params.get("text"), params.get("url")].filter(Boolean).join(" "), params.get("title"));
   history.replaceState(null, "", location.pathname);
 }
-if (!params.has("oferta")) mostrarAba(params.has("text") || params.has("url") ? "criar" : (ler("aba") || "painel"));
-else { history.replaceState(null, "", location.pathname); abrirVez(params.get("oferta").split(",").filter(Boolean)); }
+mostrarAba(params.has("text") || params.has("url") ? "criar" : (ler("aba") || "painel"));
 </script>
 </body>
 </html>
